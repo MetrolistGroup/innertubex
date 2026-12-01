@@ -807,7 +807,12 @@ class InnerTube(
     ): HttpResponse {
         val requestSession = sessionSnapshot()
         val setLoginForRequest = setLogin || requestSession.useLoginForBrowse
-        val visitorDataForRequest = requestVisitorData ?: requestSession.visitorData.takeUnless { requestSession.regionOverrideActive }
+        val visitorDataForRequest =
+            if (requestVisitorData != null) {
+                sanitizeVisitorData(requestVisitorData)
+            } else {
+                requestSession.visitorData.takeUnless { requestSession.regionOverrideActive }
+            }
         return executeRequest(
             operation = "browse",
             requestSession = requestSession.takeIf { setLoginForRequest && client.loginSupported },

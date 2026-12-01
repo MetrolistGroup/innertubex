@@ -1305,31 +1305,38 @@ class InnerTubeSessionTest {
                             ?.contentOrNull
                     assertEquals("page-visitor", pageVisitor)
 
-                    val continuation =
-                        innerTube
-                            .browse(YouTubeClient.WEB_REMIX, continuation = "track-page", requestVisitorData = pageVisitor)
-                            .body<BrowseResponse>()
-                    val request = engine.requestHistory.last()
-                    val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
-                    val context =
-                        body
-                            .getValue("context")
-                            .jsonObject
-                            .getValue("client")
-                            .jsonObject
-                    assertEquals("page-visitor", request.headers["X-Goog-Visitor-Id"])
-                    assertEquals("page-visitor", context.getValue("visitorData").jsonPrimitive.content)
-                    assertEquals("track-page", body.getValue("continuation").jsonPrimitive.content)
-                    assertEquals("FR", context.getValue("gl").jsonPrimitive.content)
-                    assertEquals("fr-FR", context.getValue("hl").jsonPrimitive.content)
-                    assertEquals(
-                        "page-visitor",
-                        continuation.responseContext
-                            ?.get("visitorData")
-                            ?.jsonPrimitive
-                            ?.contentOrNull,
-                    )
-                    assertEquals(session, innerTube.sessionSnapshot())
+                    for ((explicitVisitor, expectedVisitor) in listOf(
+                        pageVisitor to "page-visitor",
+                        "page-\r\nvisitor" to "page-visitor",
+                        "\u0000" to null,
+                        " \r\n " to null,
+                    )) {
+                        val continuation =
+                            innerTube
+                                .browse(YouTubeClient.WEB_REMIX, continuation = "track-page", requestVisitorData = explicitVisitor)
+                                .body<BrowseResponse>()
+                        val request = engine.requestHistory.last()
+                        val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                        val context =
+                            body
+                                .getValue("context")
+                                .jsonObject
+                                .getValue("client")
+                                .jsonObject
+                        assertEquals(expectedVisitor, request.headers["X-Goog-Visitor-Id"])
+                        assertEquals(expectedVisitor, context["visitorData"]?.jsonPrimitive?.contentOrNull)
+                        assertEquals("track-page", body.getValue("continuation").jsonPrimitive.content)
+                        assertEquals("FR", context.getValue("gl").jsonPrimitive.content)
+                        assertEquals("fr-FR", context.getValue("hl").jsonPrimitive.content)
+                        assertEquals(
+                            "page-visitor",
+                            continuation.responseContext
+                                ?.get("visitorData")
+                                ?.jsonPrimitive
+                                ?.contentOrNull,
+                        )
+                        assertEquals(session, innerTube.sessionSnapshot())
+                    }
 
                     innerTube.browse(YouTubeClient.WEB_REMIX, browseId = "VLanother-playlist", requestVisitorData = null)
                     val unrelatedRequest = engine.requestHistory.last()
