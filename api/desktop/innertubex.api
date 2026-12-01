@@ -15,7 +15,9 @@ public final class com/metrolist/innertubex/InnerTube {
 	public final fun accountsList (Lcom/metrolist/innertubex/models/YouTubeClient;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun addPlaylistToPlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun addToPlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun browse (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun browse (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun browse$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static synthetic fun browse$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun clearSessionIfMatches (Lcom/metrolist/innertubex/InnerTube$SessionSnapshot;)Z
 	public final fun close ()V
@@ -2509,6 +2511,7 @@ public final class com/metrolist/innertubex/models/response/BrowseResponse {
 	public final fun getOnResponseReceivedActions ()Lkotlinx/serialization/json/JsonArray;
 	public final fun getOnResponseReceivedCommands ()Lkotlinx/serialization/json/JsonArray;
 	public final fun getOnResponseReceivedEndpoints ()Lkotlinx/serialization/json/JsonArray;
+	public final fun getResponseContext ()Lkotlinx/serialization/json/JsonObject;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

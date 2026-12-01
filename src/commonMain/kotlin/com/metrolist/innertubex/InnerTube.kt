@@ -791,10 +791,23 @@ class InnerTube(
         params: String? = null,
         continuation: String? = null,
         setLogin: Boolean = false,
+    ): HttpResponse = browse(client, browseId, params, continuation, setLogin, requestVisitorData = null)
+
+    /**
+     * Uses [requestVisitorData] for this request even during a region override, without updating the session.
+     * Null keeps the existing session visitor policy.
+     */
+    suspend fun browse(
+        client: YouTubeClient,
+        browseId: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+        setLogin: Boolean = false,
+        requestVisitorData: String?,
     ): HttpResponse {
         val requestSession = sessionSnapshot()
         val setLoginForRequest = setLogin || requestSession.useLoginForBrowse
-        val visitorDataForRequest = requestSession.visitorData.takeUnless { requestSession.regionOverrideActive }
+        val visitorDataForRequest = requestVisitorData ?: requestSession.visitorData.takeUnless { requestSession.regionOverrideActive }
         return executeRequest(
             operation = "browse",
             requestSession = requestSession.takeIf { setLoginForRequest && client.loginSupported },
