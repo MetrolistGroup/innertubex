@@ -226,20 +226,34 @@ public class YtConfigParserImpl(
         val unescaped = html.unescapeJs()
         var position = 0
         while (true) {
-            val start = unescaped.indexOf("/s/player/", position)
+            val start = unescaped.indexOf(PLAYER_PATH_PREFIX, position)
             if (start < 0) return null
-            if (start > 0 && unescaped[start - 1] in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:/") {
+            if (start > 0 && unescaped[start - 1] in PLAYER_URL_BOUNDARY_CHARACTERS) {
                 position = start + 1
                 continue
             }
             var end = start
-            while (end < unescaped.length && unescaped[end] !in "\"'\\") end++
-            LOOSE_PLAYER_URL_PATTERN
-                .find(unescaped.substring(start, end))
-                ?.groupValues
-                ?.get(1)
-                ?.let(::playerUrlFromPath)
-                ?.let { return it }
+            var lastScriptSuffix = -1
+            while (end < unescaped.length && unescaped[end] !in "\"'\\") {
+                if (unescaped.regionMatches(end, ".js", 0, 3)) lastScriptSuffix = end
+                end++
+            }
+            var candidate = start
+            while (candidate >= 0 && candidate < end) {
+                var hashEnd = candidate + PLAYER_PATH_PREFIX.length
+                val hashStart = hashEnd
+                while (hashEnd < end && unescaped[hashEnd] in PLAYER_HASH_CHARACTERS) hashEnd++
+                if (hashEnd > hashStart && unescaped.getOrNull(hashEnd) == '/' &&
+                    (candidate == start || unescaped[candidate - 1] !in PLAYER_URL_BOUNDARY_CHARACTERS)
+                ) {
+                    // Every later candidate shares this suffix, so search it only once.
+                    if (lastScriptSuffix > hashEnd) {
+                        playerUrlFromPath(unescaped.substring(candidate, end))?.let { return it }
+                    }
+                    break
+                }
+                candidate = unescaped.indexOf(PLAYER_PATH_PREFIX, maxOf(candidate + PLAYER_PATH_PREFIX.length, hashEnd))
+            }
             position = end.coerceAtLeast(start + 1)
         }
     }
@@ -439,20 +453,20 @@ public class YtConfigParserImpl(
         html: String,
         keys: List<String>,
     ): String? {
-        var searchStart = 0
-        while (searchStart < html.length) {
+        val nextMatches = IntArray(keys.size) { html.indexOf(keys[it]) }
+        while (true) {
             var bestIndex = -1
-            var bestKey = ""
-            for (key in keys) {
-                val found = html.indexOf(key, searchStart)
+            var bestKey = -1
+            for (key in keys.indices) {
+                val found = nextMatches[key]
                 if (found >= 0 && (bestIndex < 0 || found < bestIndex)) {
                     bestIndex = found
                     bestKey = key
                 }
             }
             if (bestIndex < 0) break
-            var start = bestIndex + bestKey.length
-            searchStart = start
+            var start = bestIndex + keys[bestKey].length
+            nextMatches[bestKey] = html.indexOf(keys[bestKey], start)
             while (html.getOrNull(start)?.let { it in " \t\r\n\u000B\u000C" } == true) start++
             if (html.getOrNull(start++) != ':') continue
             while (html.getOrNull(start)?.let { it in " \t\r\n\u000B\u000C" } == true) start++
@@ -539,7 +553,9 @@ public class YtConfigParserImpl(
         private val SAFE_VIDEO_ID = Regex("[A-Za-z0-9_-]{1,64}")
         private val EMBED_PATH = Regex("/embed/[A-Za-z0-9_-]{1,64}")
         private val PLAYER_PATH = Regex("/s/player/[A-Za-z0-9_-]+/.+\\.js")
-        private val LOOSE_PLAYER_URL_PATTERN = Regex("""(?<![A-Za-z0-9:/])(/s/player/[A-Za-z0-9_-]+/[^"'\\]*\.js[^"'\\]*)""")
+        private const val PLAYER_PATH_PREFIX = "/s/player/"
+        private const val PLAYER_HASH_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+        private const val PLAYER_URL_BOUNDARY_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:/"
         private val PLAYER_ID_REGEX = Regex("/s/player/([a-zA-Z0-9_-]+)/")
         private val PLAYER_URL_KEYS = listOf("\"PLAYER_JS_URL\":\"", "\"jsUrl\":\"")
         private const val MAX_CONFIG_STRING_LENGTH = 64 * 1024

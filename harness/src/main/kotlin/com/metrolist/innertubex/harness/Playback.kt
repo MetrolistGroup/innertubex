@@ -158,6 +158,14 @@ private class DecoderClock(
 
 private val decoderClocks = ConcurrentHashMap<Process, DecoderClock>()
 
+// Only an observed decoder underrun rebases the sample clock.
+internal fun pcmDeadlineNanos(
+    previous: Long,
+    now: Long,
+    byteCount: Int,
+    underrun: Boolean,
+): Long = (if (underrun) maxOf(previous, now) else previous) + byteCount * 1_000_000L / 16
+
 // One read = real decoded audio. Its first timestamp and consumed sample count drive the playback clock.
 internal suspend fun consumePcm(
     process: Process,
@@ -174,12 +182,14 @@ internal suspend fun consumePcm(
     var first = -1L
     var lastProgress = System.nanoTime()
     var paceAt = System.nanoTime()
+    var underrun = true
     var firstPosition = targetMs
     val wanted = durationMs * 16L
     while (bytes < wanted) {
         currentCoroutineContext().ensureActive()
         checkSource()
         if (pcm.available() == 0) {
+            underrun = true
             check(stageNow(lastProgress) < 15_000) { "Decoder stalled" }
             if (!process.isAlive) break
             delay(20)
@@ -199,8 +209,9 @@ internal suspend fun consumePcm(
             first = stageNow(started)
         }
         bytes += count
+        paceAt = pcmDeadlineNanos(paceAt, System.nanoTime(), count, underrun)
+        underrun = false
         onSample(firstPosition + bytes / 16, bytes, first)
-        paceAt = maxOf(paceAt, System.nanoTime()) + count * 1_000_000L / 16
         val waitMs = (paceAt - System.nanoTime() + 999_999) / 1_000_000
         if (waitMs > 0) delay(waitMs)
     }

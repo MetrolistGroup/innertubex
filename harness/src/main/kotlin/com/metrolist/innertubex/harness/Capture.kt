@@ -22,7 +22,9 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 // The archive is an allowlist, not a scrub of an arbitrary HAR. Never save URLs or raw bodies.
-internal class Capture : Interceptor {
+internal class Capture(
+    private val nanoTime: () -> Long = System::nanoTime,
+) : Interceptor {
     val entries: MutableList<JsonObject> = Collections.synchronizedList(mutableListOf())
     private val json = Json { ignoreUnknownKeys = true }
     private val requestCount = AtomicInteger()
@@ -59,7 +61,7 @@ internal class Capture : Interceptor {
             } else {
                 null
             }
-        val start = System.nanoTime()
+        val start = nanoTime()
         val response =
             try {
                 chain.proceed(request)
@@ -74,10 +76,14 @@ internal class Capture : Interceptor {
                     }
                 throw error
             }
-        // Peek at most LIMIT+1, including chunked/unknown-length JSON; never consume the caller's body.
+        // elapsedMs ends at headers; responseCaptureMs measures the bounded body preview.
+        val headersMs = elapsed(start)
+        val captureStart = nanoTime()
+        // Failed statuses must return without waiting for a body the library will discard.
         val size = response.body.contentLength()
         val responseJson =
             if (kind == "player" &&
+                response.isSuccessful &&
                 size <= LIMIT &&
                 response.header("Content-Type").orEmpty().startsWith("application/json")
             ) {
@@ -93,7 +99,8 @@ internal class Capture : Interceptor {
                 put("endpoint", kind)
                 put("method", request.method)
                 put("status", response.code)
-                put("elapsedMs", elapsed(start))
+                put("elapsedMs", headersMs)
+                put("responseCaptureMs", elapsed(captureStart))
                 put("contentType", response.header("Content-Type")?.substringBefore(';')?.takeIf { it in TYPES } ?: "other")
                 put("payload", payload ?: omitted(body?.contentLength()))
                 put("response", responseJson ?: omitted(size))
@@ -206,7 +213,7 @@ internal class Capture : Interceptor {
         }
     }
 
-    private fun elapsed(start: Long): Long = (System.nanoTime() - start) / 1_000_000
+    private fun elapsed(start: Long): Long = (nanoTime() - start) / 1_000_000
 
     companion object {
         const val LIMIT = 256 * 1024

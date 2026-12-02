@@ -196,23 +196,32 @@ private class SabrMediaStream(
             var retainedContextBytes = 0L
             val requestWriter = ProtoWriter()
             val readBuffer = ByteArray(64 * 1024)
-            val chunkEvents = ArrayList<SabrEvent>(8)
+            val chunkEvents = ArrayDeque<SabrEvent>(8)
+
+            fun hasReachedFinalSequence(): Boolean =
+                initialization?.endSegmentNumber?.let { end -> lastSequenceNumber?.let { it >= end } == true } == true
+
+            fun isAlreadyEmitted(sequenceNumber: Int): Boolean =
+                (seekStartEstablished && firstSequenceNumber?.let { sequenceNumber < it } == true) ||
+                    lastSequenceNumber?.let { last -> sequenceNumber >= checkNotNull(firstSequenceNumber) && sequenceNumber <= last } ==
+                    true
+
             val processor =
                 SabrUmpProcessor(
                     shouldCollectMedia = { header ->
                         header.formatId.matches(selectedFormat) &&
                             (header.videoId == null || header.videoId == bootstrap.videoId)
                     },
+                    shouldDiscardMedia = { header -> !header.isInitSegment && isAlreadyEmitted(header.sequenceNumber) },
+                    maxResponseMediaBytes = MAX_RESPONSE_MEDIA_BYTES,
                 )
 
             httpClient.withRedirectsDisabled {
                 while (
                     retryWithToken || (
                         !ended &&
-                            initialization?.endSegmentNumber?.let { end ->
-                                lastSequenceNumber?.let { sequence -> sequence >= end } == true
-                            } != true &&
-                            playerTimeMs < expectedDurationMs(initialization)
+                            !hasReachedFinalSequence() &&
+                            (initialization?.endSegmentNumber != null || playerTimeMs < expectedDurationMs(initialization))
                     )
                 ) {
                     retryWithToken = false
@@ -326,7 +335,6 @@ private class SabrMediaStream(
                             consecutiveTransientFailures = 0
 
                             processor.resetForNextResponse()
-                            var responseMediaBytes = 0L
                             var responseBytes = 0L
                             var networkReadMs = 0L
                             var responseInitializationReceived = false
@@ -448,10 +456,6 @@ private class SabrMediaStream(
 
                                     is SabrEvent.Segment -> {
                                         val segment = event.segment
-                                        responseMediaBytes += segment.data.size
-                                        if (responseMediaBytes > MAX_RESPONSE_MEDIA_BYTES) {
-                                            throw SabrProtocolException("SABR response media exceeded the memory limit")
-                                        }
                                         if (segment.header.isInitSegment) {
                                             responseInitializationReceived = true
                                             responseInitSegmentCount++
@@ -466,15 +470,7 @@ private class SabrMediaStream(
                                             }
                                         } else {
                                             val sequenceNumber = segment.header.sequenceNumber
-                                            val precedesEstablishedSeek =
-                                                seekStartEstablished &&
-                                                    firstSequenceNumber?.let { sequenceNumber < it } == true
-                                            val alreadyEmitted =
-                                                precedesEstablishedSeek ||
-                                                    lastSequenceNumber?.let { last ->
-                                                        sequenceNumber >= checkNotNull(firstSequenceNumber) && sequenceNumber <= last
-                                                    } == true
-                                            if (!alreadyEmitted) {
+                                            if (!isAlreadyEmitted(sequenceNumber)) {
                                                 if (pendingMediaBySequence.size >= MAX_PENDING_SEGMENTS) {
                                                     throw SabrProtocolException("SABR pending segment count exceeded the memory limit")
                                                 }
@@ -582,7 +578,7 @@ private class SabrMediaStream(
                                     // Only time spent waiting on the network counts; emitting can block on player readahead.
                                     val readStart = TimeSource.Monotonic.markNow()
                                     // Drain control events for a bounded interval after the track ends.
-                                    if (ended) {
+                                    if (ended || hasReachedFinalSequence()) {
                                         if (trackEndDeadline == null) trackEndDeadline = readStart + TRACK_END_DRAIN_MS.milliseconds
                                         val timeLeft = -checkNotNull(trackEndDeadline).elapsedNow()
                                         if (withTimeoutOrNull(timeLeft) { channel.awaitContent() } == null) {
@@ -608,14 +604,17 @@ private class SabrMediaStream(
                                     if (count == 0) continue
                                     responseBytes += count
                                     lastResponseBytes = responseBytes
-                                    chunkEvents.clear()
-                                    processor.feed(readBuffer, count) { chunkEvents += it }
-                                    for (event in chunkEvents) {
-                                        processEvent(event)
-                                        if (terminalProtection) break
+                                    try {
+                                        processor.feed(readBuffer, count) { chunkEvents += it }
+                                        while (chunkEvents.isNotEmpty()) {
+                                            processEvent(chunkEvents.removeFirst())
+                                            if (terminalProtection) break
+                                        }
+                                    } finally {
+                                        chunkEvents.clear()
                                     }
                                 }
-                                if (terminalProtection || ended) channel.cancel(null)
+                                if (terminalProtection || ended || drainTimedOut) channel.cancel(null)
                                 if (!terminalProtection) {
                                     // A local drain deadline can leave a valid trailing control part incomplete.
                                     if (!drainTimedOut) processor.finish()

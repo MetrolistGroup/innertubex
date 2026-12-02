@@ -7,6 +7,7 @@ import com.metrolist.innertubex.cipher.YouTubeCipherServiceTest.Companion.PLAYER
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -271,6 +272,194 @@ class YouTubeCipherServiceJvmTest {
                 assertTrue(programs.values.last() !== first)
                 assertEquals(1, engine.requestHistory.count { it.url.encodedPath.endsWith(".js") })
             } finally {
+                service.dispose()
+                client.close()
+            }
+        }
+
+    @Test
+    fun warmUnknownPlayerDoesNotWaitForOptionalRefreshAndUsesNewHintsNextTime() =
+        runBlocking {
+            var now = 100L
+            var blockRefresh = false
+            val repository = YouTubeCipherServiceTest().configRepository()
+            val updatedTable = repository.cachedJson.replace("S(1,2,INPUT)", "S(3,4,INPUT)")
+            val emptyTable = """{"schemaVersion":1,"players":{}}"""
+            repository.cachedJson = emptyTable
+            repository.cachedAtMs = now
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val source = PLAYER_CODE.replace("return input.split('').reverse().join('');", "return a+'_'+input;")
+            val engine =
+                MockEngine { request ->
+                    if (request.url.encodedPath.endsWith("player_configs.json")) {
+                        if (blockRefresh) {
+                            started.complete(Unit)
+                            release.await()
+                            respond(updatedTable)
+                        } else {
+                            respond(emptyTable)
+                        }
+                    } else {
+                        respond(source)
+                    }
+                }
+            val client = HttpClient(engine)
+            val store = RemotePlayerConfigStore(client, repository) { now }
+            val service = YouTubeCipherService(client, store)
+            val playerUrl = "https://www.youtube.com/s/player/12345678/player_ias.vflset/en_GB/base.js"
+            try {
+                service.preloadPlayerCode(playerUrl)
+                val programs = privateField<Map<Any, Any>>(service, "programs")
+                val cached = programs.values.single()
+                now += 5 * 60 * 1000L
+                blockRefresh = true
+                val solve = async { service.deobfuscateSignatureCipher(playerUrl, "s=abc&url=$MEDIA_URL") }
+                withTimeout(5_000) { started.await() }
+                assertEquals("$MEDIA_URL?signature=1_abc", withTimeout(2_000) { solve.await() })
+                assertSame(cached, programs.values.single())
+                release.complete(Unit)
+                withTimeout(5_000) { privateField<Job?>(store, "backgroundRefresh")?.join() }
+                assertEquals("$MEDIA_URL?signature=3_abc", service.deobfuscateSignatureCipher(playerUrl, "s=abc&url=$MEDIA_URL"))
+                assertEquals(2, programs.size)
+                assertEquals(1, engine.requestHistory.count { it.url.encodedPath.endsWith(".js") })
+            } finally {
+                release.complete(Unit)
+                privateField<CoroutineScope>(store, "backgroundScope").coroutineContext[Job]?.cancelAndJoin()
+                service.dispose()
+                client.close()
+            }
+        }
+
+    @Test
+    fun warmSuppliedVariantDoesNotWaitForOptionalRefresh() =
+        runBlocking {
+            var now = 100L
+            var blockRefresh = false
+            val repository = YouTubeCipherServiceTest().configRepository()
+            val emptyTable = """{"schemaVersion":1,"players":{}}"""
+            repository.cachedJson = emptyTable
+            repository.cachedAtMs = now
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine { request ->
+                    when {
+                        request.url.encodedPath.endsWith("player_configs.json") -> {
+                            if (blockRefresh) {
+                                started.complete(Unit)
+                                release.await()
+                            }
+                            respond(emptyTable)
+                        }
+
+                        request.url.encodedPath.contains("player_ias") -> {
+                            respond("missing", HttpStatusCode.NotFound)
+                        }
+
+                        else -> {
+                            respond(PLAYER_CODE)
+                        }
+                    }
+                }
+            val client = HttpClient(engine)
+            val store = RemotePlayerConfigStore(client, repository) { now }
+            val service = YouTubeCipherService(client, store)
+            val playerUrl = "https://www.youtube.com/s/player/12345678/player_es6.vflset/pl_PL/base.js"
+            val solve =
+                try {
+                    service.preloadPlayerCode(playerUrl)
+                    val programs = privateField<Map<Any, Any>>(service, "programs")
+                    val cached = programs.values.single()
+                    now += 5 * 60 * 1000L
+                    blockRefresh = true
+                    async { service.deobfuscateSignatureCipher(playerUrl, "s=abc&url=$MEDIA_URL") }.also { pending ->
+                        withTimeout(5_000) { started.await() }
+                        assertEquals("$MEDIA_URL?signature=cba", withTimeout(2_000) { pending.await() })
+                        assertSame(cached, programs.values.single())
+                        assertEquals(2, engine.requestHistory.count { it.url.encodedPath.endsWith(".js") })
+                    }
+                } finally {
+                    release.complete(Unit)
+                    privateField<CoroutineScope>(store, "backgroundScope").coroutineContext[Job]?.cancelAndJoin()
+                    service.dispose()
+                    client.close()
+                    engine.close()
+                }
+            solve.cancelAndJoin()
+        }
+
+    @Test
+    fun preDisposalRetryCannotRecreateTheDirectClientOrCaches() =
+        runBlocking {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            var requests = 0
+            val engine =
+                MockEngine {
+                    if (++requests == 1) {
+                        started.complete(Unit)
+                        release.await()
+                        respond("unavailable", HttpStatusCode.ServiceUnavailable)
+                    } else {
+                        respond(PLAYER_CODE)
+                    }
+                }
+            val client = HttpClient(engine)
+            val service = YouTubeCipherService(client)
+            val old = async { runCatching { service.playerCode(PLAYER_URL) } }
+            try {
+                withTimeout(5_000) { started.await() }
+                service.dispose()
+                release.complete(Unit)
+                assertTrue(withTimeout(5_000) { old.await() }.isFailure)
+                assertEquals(1, requests)
+                assertNull(privateField<Any?>(service, "directClient"))
+                assertTrue(privateField<Map<*, *>>(service, "playerCodeCache").isEmpty())
+                assertTrue(privateField<Map<*, *>>(service, "playerCodeFailures").isEmpty())
+                assertTrue(privateField<Map<*, *>>(service, "playerCodeDownloads").isEmpty())
+                assertEquals(PLAYER_CODE, service.playerCode(PLAYER_URL))
+                assertEquals(2, requests)
+            } finally {
+                release.complete(Unit)
+                old.cancelAndJoin()
+                service.dispose()
+                client.close()
+            }
+        }
+
+    @Test
+    fun preDisposalTimestampFallbackCannotReserveANewGeneration() =
+        runBlocking {
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine { request ->
+                    if (request.url.encodedPath.contains("player_ias")) {
+                        started.complete(Unit)
+                        release.await()
+                        respond("missing", HttpStatusCode.NotFound)
+                    } else {
+                        respond(PLAYER_CODE)
+                    }
+                }
+            val client = HttpClient(engine)
+            val service = YouTubeCipherService(client)
+            val supplied = "https://www.youtube.com/s/player/12345678/player_es6.vflset/pl_PL/base.js"
+            val old = async { runCatching { service.playerCode(supplied) } }
+            try {
+                withTimeout(5_000) { started.await() }
+                service.dispose()
+                release.complete(Unit)
+                assertTrue(withTimeout(5_000) { old.await() }.isFailure)
+                assertEquals(1, engine.requestHistory.size)
+                assertNull(privateField<Any?>(service, "directClient"))
+                assertTrue(privateField<Map<*, *>>(service, "playerCodeCache").isEmpty())
+                assertTrue(privateField<Map<*, *>>(service, "playerCodeFailures").isEmpty())
+                assertTrue(privateField<Map<*, *>>(service, "playerCodeDownloads").isEmpty())
+            } finally {
+                release.complete(Unit)
+                old.cancelAndJoin()
                 service.dispose()
                 client.close()
             }

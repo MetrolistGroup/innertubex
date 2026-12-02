@@ -106,14 +106,15 @@ class YouTubeCipherService(
     /** Shares the bounded, single-flight player download with timestamp extraction. */
     internal suspend fun playerCode(playerUrl: String): String {
         validatedPlayerScriptUrl(playerUrl)
+        val generation = cacheMutex.withLock { disposeGeneration }
         val preferredUrl = canonicalPlayerUrl(playerUrl)
         return try {
-            getOrDownloadPlayerCode(preferredUrl)
+            getOrDownloadPlayerCode(preferredUrl, generation)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (preferredUrl == playerUrl || e is ResponseTooLargeException) throw e
-            getOrDownloadPlayerCode(playerUrl)
+            getOrDownloadPlayerCode(playerUrl, generation)
         }
     }
 
@@ -267,26 +268,49 @@ class YouTubeCipherService(
         validatedPlayerScriptUrl(playerUrl)
         val generation = cacheMutex.withLock { disposeGeneration }
         val store = remotePlayerConfigStore
-        val config =
-            store?.let {
-                it.getConfig(playerUrl) ?: run {
-                    it.forceRefresh(missingHash = RemotePlayerConfigParser.extractPlayerHash(playerUrl))
-                    it.getConfig(playerUrl)
-                }
+        val cachedConfig = store?.cachedConfigSnapshot(playerUrl)
+        val cachedKey = programKey(playerUrl, cachedConfig?.config)
+        cacheMutex.withLock {
+            if (generation != disposeGeneration) return null
+            val reusableKey =
+                cachedKey.takeIf { it in programs }
+                    ?: ProgramKey(playerUrl, null).takeIf { cachedConfig?.config == null && it in programs }
+            reusableKey?.let { key ->
+                val program = checkNotNull(programs.remove(key))
+                programs[key] = program
+                store?.refreshInBackground(
+                    missingHash = RemotePlayerConfigParser.extractPlayerHash(playerUrl).takeIf { cachedConfig?.config == null },
+                )
+                return program
             }
-        val hints = config?.let { PlayerHints(it.signatureExpression, it.nClass, it.signatureTimestamp) }
-        val epoch = store?.configEpoch ?: 0L
-        val preferredUrl = (if (hints != null) faradayCipherPlayerUrl(playerUrl) else null) ?: canonicalPlayerUrl(playerUrl)
+        }
+        store?.let {
+            if (it.getConfig(playerUrl) == null) {
+                it.forceRefresh(missingHash = RemotePlayerConfigParser.extractPlayerHash(playerUrl))
+            }
+        }
+        val snapshot = store?.cachedConfigSnapshot(playerUrl)
+        val key = programKey(playerUrl, snapshot?.config)
+        val epoch = snapshot?.epoch ?: 0L
         try {
-            programAt(ProgramKey(preferredUrl, hints), epoch, generation)?.let { return it }
+            programAt(key, epoch, generation)?.let { return it }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (preferredUrl == playerUrl) throw e
-            logFailure(preferredUrl, e)
+            if (key.playerUrl == playerUrl) throw e
+            logFailure(key.playerUrl, e)
         }
         // Keep the exact supplied variant for discovery when the preferred source disappears or is unsupported.
-        return if (preferredUrl == playerUrl) null else programAt(ProgramKey(playerUrl, null), epoch, generation)
+        return if (key.playerUrl == playerUrl) null else programAt(ProgramKey(playerUrl, null), epoch, generation)
+    }
+
+    private fun programKey(
+        playerUrl: String,
+        config: RemotePlayerConfigParser.HardcodedPlayerConfig?,
+    ): ProgramKey {
+        val hints = config?.let { PlayerHints(it.signatureExpression, it.nClass, it.signatureTimestamp) }
+        val preferredUrl = (if (hints != null) faradayCipherPlayerUrl(playerUrl) else null) ?: canonicalPlayerUrl(playerUrl)
+        return ProgramKey(preferredUrl, hints)
     }
 
     private suspend fun programAt(
@@ -352,16 +376,14 @@ class YouTubeCipherService(
 
     private suspend fun getOrDownloadPlayerCode(
         playerUrl: String,
-        expectedGeneration: Long? = null,
+        generation: Long,
     ): String {
         while (true) {
             var cachedCode: String? = null
             var download: CompletableDeferred<String>? = null
             var ownsDownload = false
-            var generation = 0L
             cacheMutex.withLock {
-                generation = disposeGeneration
-                check(expectedGeneration == null || expectedGeneration == generation) { "Player operation disposed" }
+                check(generation == disposeGeneration) { "Player operation disposed" }
                 cachedCode = playerCodeCache.remove(playerUrl)?.also { playerCodeCache[playerUrl] = it }
                 if (cachedCode == null) {
                     playerCodeFailures[playerUrl]
@@ -390,7 +412,7 @@ class YouTubeCipherService(
                 }
             }
             try {
-                val playerCode = downloadPlayerScript(playerUrl)
+                val playerCode = downloadPlayerScript(playerUrl, generation)
                 currentCoroutineContext().ensureActive()
                 cacheMutex.withLock {
                     // An old owner must neither refill the cache nor remove a post-dispose reservation.
@@ -431,19 +453,23 @@ class YouTubeCipherService(
     internal var playerDownloadBudgetMs = 15_000L
     internal var playerAttemptTimeoutMs = 12_000L
 
-    private suspend fun getOrCreateDirectClient(): HttpClient =
+    private suspend fun getOrCreateDirectClient(generation: Long): HttpClient =
         cacheMutex.withLock {
+            check(generation == disposeGeneration) { "Player operation disposed" }
             directClient ?: httpClient.createNoRedirectClient().also { directClient = it }
         }
 
-    private suspend fun downloadPlayerScript(playerUrl: String): String {
+    private suspend fun downloadPlayerScript(
+        playerUrl: String,
+        generation: Long,
+    ): String {
         val validatedUrl = validatedPlayerScriptUrl(playerUrl)
         return withTimeoutOrNull(playerDownloadBudgetMs) {
             var lastFailure: Throwable? = null
             repeat(3) { attempt ->
                 try {
                     val response =
-                        getOrCreateDirectClient().getTextOnDirectClient(validatedUrl, MAX_PLAYER_SCRIPT_BYTES) {
+                        getOrCreateDirectClient(generation).getTextOnDirectClient(validatedUrl, MAX_PLAYER_SCRIPT_BYTES) {
                             header(HttpHeaders.UserAgent, OKHTTP_USER_AGENT)
                             header(HttpHeaders.Accept, "*/*")
                             header("Referer", "https://www.youtube.com/")
@@ -467,6 +493,7 @@ class YouTubeCipherService(
                     lastFailure = e
                     if ((e is PlayerScriptHttpException && !e.retryable) || e is ResponseTooLargeException || attempt == 2) throw e
                 }
+                cacheMutex.withLock { check(generation == disposeGeneration) { "Player operation disposed" } }
                 delay(250L shl attempt)
             }
             throw lastFailure ?: IllegalStateException("Player script request failed")

@@ -400,6 +400,32 @@ class PlaybackClientStrategyTest {
     }
 
     @Test
+    fun unavailableManualOverrideNeverSelectsAutomaticClients() {
+        val strategy = ContentAwareFallbackStrategy()
+        val request =
+            ClientSelectionRequest(
+                hints = ContentHints(playbackClientOverrideId = "VISIONOS_SABR"),
+                authenticated = true,
+                availablePoTokenProviders = allProviders,
+                webViewAvailable = true,
+            )
+
+        assertTrue(strategy.selectClients(request.copy(hints = ContentHints())).candidates.isNotEmpty())
+        assertTrue(
+            strategy
+                .selectClients(request.copy(hints = ContentHints(playbackClientOverrideId = "unknown-profile")))
+                .candidates
+                .isEmpty(),
+        )
+        for (excludedId in listOf("VISIONOS_SABR", "VISIONOS_SABR__nopo", YouTubeClient.VISIONOS_SABR.clientName)) {
+            val result = strategy.selectClients(request.copy(excludedClients = setOf(excludedId)))
+            assertTrue(result.candidates.isEmpty(), excludedId)
+            assertEquals(listOf("VISIONOS_SABR"), result.rejected.map { it.manifest.id })
+        }
+        assertEquals(listOf("VISIONOS_SABR"), strategy.selectClients(request).candidates.map { it.manifest?.id })
+    }
+
+    @Test
     fun excludedSabrProfileFallsBackToAnotherAutomaticClient() {
         val result =
             ContentAwareFallbackStrategy().selectClients(

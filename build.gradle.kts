@@ -51,6 +51,9 @@ kotlin {
             api(libs.ktor.client.core)
             api(libs.kotlinx.serialization.json)
             api(libs.kotlinx.coroutines.core)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.client.encoding)
+            implementation(libs.ktor.serialization.kotlinx.json)
             implementation("com.github.MetrolistGroup.quackjs:quackjs:0.1.4")
         }
         commonTest.dependencies {

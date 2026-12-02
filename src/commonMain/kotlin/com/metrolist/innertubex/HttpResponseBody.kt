@@ -39,7 +39,9 @@ internal suspend fun HttpResponse.bodyAsTextLimited(
     var decodedBytes = 0
     try {
         while (true) {
-            val count = channel.readAvailable(readBuffer, 0, readBuffer.size)
+            // Check the final legal prefix before a read can consume bytes beyond the limit.
+            val readSize = if (size < maxBytes) minOf(readBuffer.size, maxBytes - size) else 1
+            val count = channel.readAvailable(readBuffer, 0, readSize)
             if (count == -1) break
             if (count == 0) continue
             if (size > maxBytes - count) {
@@ -50,7 +52,7 @@ internal suspend fun HttpResponse.bodyAsTextLimited(
             }
             readBuffer.copyInto(bytes, destinationOffset = size, endIndex = count)
             size += count
-            if (stopWhen != null && size >= nextCheck) {
+            if (stopWhen != null && (size >= nextCheck || size == maxBytes)) {
                 nextCheck = size * 2L
                 val safeEnd = completeUtf8End(bytes, decodedBytes, size)
                 if (safeEnd > decodedBytes) {

@@ -39,6 +39,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Instant
 
 class PlayerClientDirectorTest {
     @Test
@@ -290,11 +291,7 @@ class PlayerClientDirectorTest {
                         assertEquals(status, batch.failures.single().status)
                     }
                     val adjustment = health.scoreAdjustment(manifest.id, scope)
-                    if (status == "UNPLAYABLE") {
-                        assertTrue(adjustment < -1_000, "client-level failures still start a cooldown")
-                    } else {
-                        assertEquals(0, adjustment, status)
-                    }
+                    assertEquals(0, adjustment, status)
                     response = PLAYER_RESPONSE
                     val next = director.fetchPlayerResponses("available", PlayerConfig("player.js", null, null, null), hints)
                     assertEquals(1, next.playableResponses.size)
@@ -302,6 +299,210 @@ class PlayerClientDirectorTest {
                 } finally {
                     client.close()
                 }
+            }
+        }
+
+    @Test
+    fun contentSpecificUnplayableReasonsDoNotDemoteUnrelatedPlayback() =
+        runBlocking {
+            for (reason in listOf("Not available in your country", "Private video", "Requires a paid membership")) {
+                var response = """{"playabilityStatus":{"status":"UNPLAYABLE","reason":"$reason"}}"""
+                val client = client { response }
+                val innerTube = InnerTube(client, retryDelay = {})
+                try {
+                    val health = InMemoryClientHealthMonitor(nowMs = { 0L })
+                    val manifest = checkNotNull(PlaybackClientCatalog.findManifest("VISIONOS"))
+                    val scope = ClientHealthScope.from(ContentHints(), authenticated = false)
+                    val director = PlayerClientDirector(innerTube, fixed(manifest), NoTokenProvider, health)
+                    repeat(2) {
+                        val batch = director.fetchPlayerResponses("denied-$it", PlayerConfig("player.js", null, null, null), ContentHints())
+                        assertEquals(reason, batch.failures.single().reason)
+                    }
+                    assertEquals(0, health.scoreAdjustment(manifest.id, scope), reason)
+                    response = PLAYER_RESPONSE
+                    assertEquals(
+                        1,
+                        director
+                            .fetchPlayerResponses("available", PlayerConfig("player.js", null, null, null), ContentHints())
+                            .playableResponses
+                            .size,
+                    )
+                } finally {
+                    innerTube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun transportFailuresAndCdnCooldownsStillDemoteClients() =
+        runBlocking {
+            var status = HttpStatusCode.ServiceUnavailable
+            val client =
+                HttpClient(
+                    MockEngine {
+                        respond(PLAYER_RESPONSE, status, headersOf(HttpHeaders.ContentType, "application/json"))
+                    },
+                ) {
+                    install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+                }
+            val innerTube = InnerTube(client, retryDelay = {})
+            try {
+                val health = InMemoryClientHealthMonitor(nowMs = { 0L })
+                val manifest = checkNotNull(PlaybackClientCatalog.findManifest("VISIONOS"))
+                val scope = ClientHealthScope.from(ContentHints(), authenticated = false)
+                val director = PlayerClientDirector(innerTube, fixed(manifest), NoTokenProvider, health)
+                repeat(2) {
+                    val batch = director.fetchPlayerResponses("failed-$it", PlayerConfig("player.js", null, null, null), ContentHints())
+                    assertEquals(1, batch.requestFailures.size)
+                }
+                assertTrue(health.scoreAdjustment(manifest.id, scope) < -1_000)
+                health.recordFailure(manifest.id, ClientFailureKind.MEDIA_FORBIDDEN, scope)
+                val cooldown = health.scoreAdjustment(manifest.id, scope)
+                status = HttpStatusCode.OK
+                val batch = director.fetchPlayerResponses("available", PlayerConfig("player.js", null, null, null), ContentHints())
+                assertEquals(1, batch.playableResponses.size)
+                assertEquals(cooldown, health.scoreAdjustment(manifest.id, scope))
+            } finally {
+                innerTube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun bootstrappedVisitorIsRetainedForTokenizedResponse() =
+        runBlocking {
+            for (forced in listOf(false, true)) {
+                val sentVisitors = mutableListOf<String?>()
+                val client =
+                    HttpClient(
+                        MockEngine { request ->
+                            val body =
+                                if (request.url.encodedPath == "/sw.js_data") {
+                                    ")]}'\n[[\"x\",0,[[[0,1,2,3,4,5,6,7,8,9,10,11,12,\"fresh-visitor\"]]]]]"
+                                } else {
+                                    sentVisitors += request.headers["X-Goog-Visitor-Id"]
+                                    TOKEN_PLAYER_RESPONSE
+                                }
+                            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        },
+                    ) {
+                        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+                    }
+                val innerTube = InnerTube(client, retryDelay = {})
+                try {
+                    val provider =
+                        object : TokenProvider {
+                            override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
+
+                            override suspend fun getPoToken(
+                                videoId: String,
+                                visitorData: String,
+                                cookie: String?,
+                            ): PoTokenResult {
+                                assertEquals("fresh-visitor", visitorData)
+                                return PoTokenResult("fixture-player", "fixture-gvs", visitorData)
+                            }
+                        }
+                    val manifest = checkNotNull(PlaybackClientCatalog.findManifest("WEB_SABR"))
+                    val director =
+                        PlayerClientDirector(
+                            innerTube,
+                            fixed(manifest),
+                            provider,
+                            now = { Instant.fromEpochSeconds(1_000) },
+                        )
+                    val result =
+                        director
+                            .fetchPlayerResponses(
+                                "video",
+                                PlayerConfig("player.js", null, null, null),
+                                ContentHints(playbackClientOverrideId = manifest.id.takeIf { forced }),
+                            ).playableResponses
+                            .single()
+
+                    assertEquals(if (forced) listOf("fresh-visitor") else listOf(null, "fresh-visitor"), sentVisitors)
+                    assertEquals(sentVisitors.last(), result.visitorData)
+                    assertEquals(1_000L, result.responseReceivedAtEpochSeconds)
+                    assertEquals("fixture-gvs", result.streamingDataPoToken)
+                } finally {
+                    innerTube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun responseReceiptSurvivesTokenMintAndCachedReplay() =
+        runBlocking {
+            var requests = 0
+            var tokenRequests = 0
+            var clock = Instant.fromEpochSeconds(1_000)
+            val decoded = CompletableDeferred<Unit>()
+            val client =
+                client {
+                    requests++
+                    PLAYER_RESPONSE
+                }
+            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "fixture-visitor" }
+            try {
+                val provider =
+                    object : TokenProvider {
+                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+
+                        override suspend fun getPoToken(
+                            videoId: String,
+                            visitorData: String,
+                            cookie: String?,
+                        ): PoTokenResult {
+                            tokenRequests++
+                            decoded.await()
+                            clock = Instant.fromEpochSeconds(1_020)
+                            return PoTokenResult("", "fixture-gvs", visitorData)
+                        }
+                    }
+                val manifest = checkNotNull(PlaybackClientCatalog.findManifest("WEB_REMIX"))
+                val director =
+                    PlayerClientDirector(
+                        innerTube,
+                        fixed(manifest),
+                        provider,
+                        logger =
+                            InnerTubeLogger { event ->
+                                if (event.message == "player response decoded") {
+                                    clock = Instant.fromEpochSeconds(1_010)
+                                    decoded.complete(Unit)
+                                }
+                            },
+                        now = { clock },
+                    )
+                val budget = PlayerRequestBudget(3)
+
+                suspend fun fetch() =
+                    director
+                        .fetchPlayerResponses(
+                            "video",
+                            PlayerConfig("player.js", null, null, null),
+                            ContentHints(playbackClientOverrideId = manifest.id),
+                            requestBudget = budget,
+                        ).playableResponses
+                        .single()
+
+                val initial = fetch()
+                assertEquals(1_020L, clock.epochSeconds)
+                assertEquals(1_000L, initial.responseReceivedAtEpochSeconds)
+                clock = Instant.fromEpochSeconds(2_000)
+                val replay = fetch()
+                assertEquals(1_000L, replay.responseReceivedAtEpochSeconds)
+                assertEquals(initial.visitorData, replay.visitorData)
+                assertEquals("fixture-visitor", replay.visitorData)
+                assertEquals("fixture-gvs", replay.streamingDataPoToken)
+                assertEquals(1, requests)
+                assertEquals(1, tokenRequests)
+                assertEquals(2, budget.remaining)
+            } finally {
+                innerTube.close()
+                client.close()
             }
         }
 
@@ -1018,8 +1219,15 @@ class PlayerClientDirectorTest {
                         manifest.id,
                         Clock.System.now().plus(1.hours),
                         innerTube.sessionSnapshot().generation,
+                        visitorData = "bearer-visitor",
                     )
-                val director = PlayerClientDirector(innerTube, fixed(manifest), NoTokenProvider)
+                val director =
+                    PlayerClientDirector(
+                        innerTube,
+                        fixed(manifest),
+                        NoTokenProvider,
+                        now = { Instant.fromEpochSeconds(1_000) },
+                    )
 
                 val batch =
                     director.fetchPlayerResponses(
@@ -1030,6 +1238,8 @@ class PlayerClientDirectorTest {
                     )
 
                 assertEquals(1, batch.playableResponses.size)
+                assertEquals("bearer-visitor", batch.playableResponses.single().visitorData)
+                assertEquals(1_000L, batch.playableResponses.single().responseReceivedAtEpochSeconds)
                 client.close()
             }
         }

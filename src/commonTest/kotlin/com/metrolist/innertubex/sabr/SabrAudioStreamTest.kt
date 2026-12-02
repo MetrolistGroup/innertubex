@@ -1567,6 +1567,124 @@ class SabrAudioStreamTest {
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
+    fun declaredFinalSegmentBoundsAnOpenResponseWithoutEndOfTrack() =
+        runTest {
+            val body = ByteChannel(autoFlush = true)
+            val client =
+                HttpClient(MockEngine) {
+                    engine {
+                        dispatcher = StandardTestDispatcher(testScheduler)
+                        addHandler { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump")) }
+                    }
+                }
+            val result = async { SabrAudioStream(client, bootstrap()).chunks().toList() }
+            try {
+                body.writeFully(initializationAndSegmentResponse(endSegmentNumber = 0, durationMs = 1_000))
+                runCurrent()
+                assertFalse(result.isCompleted)
+                advanceTimeBy(101)
+                runCurrent()
+                val chunks = withTimeout(1_000) { result.await() }
+                assertEquals(listOf(null, 0), chunks.map(SabrChunk::sequenceNumber))
+                assertTrue(body.isClosedForRead)
+            } finally {
+                result.cancelAndJoin()
+                body.cancel(null)
+                client.close()
+            }
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun declaredFinalSegmentStillReadsTrailingProtectionWithoutEndOfTrack() =
+        runTest {
+            val body = ByteChannel(autoFlush = true)
+            val client =
+                HttpClient(MockEngine) {
+                    engine {
+                        dispatcher = StandardTestDispatcher(testScheduler)
+                        addHandler { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump")) }
+                    }
+                }
+            val chunks = mutableListOf<SabrChunk>()
+            val result =
+                async {
+                    assertFailsWith<SabrProtocolException> { SabrAudioStream(client, bootstrap()).chunks().toList(chunks) }
+                }
+            try {
+                body.writeFully(initializationAndSegmentResponse(endSegmentNumber = 0, durationMs = 1_000))
+                runCurrent()
+                assertEquals(listOf(null, 0), chunks.map(SabrChunk::sequenceNumber))
+                assertFalse(result.isCompleted)
+                body.writeFully(umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(3)))
+                assertEquals(SabrFailureKind.ATTESTATION_REQUIRED, withTimeout(1_000) { result.await() }.kind)
+                assertTrue(body.isClosedForRead)
+            } finally {
+                result.cancelAndJoin()
+                body.cancel(null)
+                client.close()
+            }
+        }
+
+    @Test
+    fun declaredFinalSegmentIsFetchedAfterRoundedDuration() =
+        runTest {
+            for (splitResponses in listOf(false, true)) {
+                var requests = 0
+                val opening = initializationAndSegmentResponse(endSegmentNumber = 1, durationMs = 1_000)
+                val final = mediaResponseSegment(3, 1, 1_000, byteArrayOf(8, 9, 10), durationMs = 20)
+                val client =
+                    HttpClient(
+                        MockEngine {
+                            val response =
+                                when (++requests) {
+                                    1 -> if (splitResponses) opening else opening + final
+                                    2 -> final
+                                    else -> error("Unexpected SABR request")
+                                }
+                            respond(response, headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                        },
+                    )
+                try {
+                    val chunks = SabrAudioStream(client, bootstrap().copy(contentLengthBytes = 10)).chunks().toList()
+                    assertEquals(if (splitResponses) 2 else 1, requests)
+                    assertEquals(listOf(null, 0, 1), chunks.map(SabrChunk::sequenceNumber))
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun declaredFinalSegmentStillHonorsNoProgressBudgetAfterRoundedDuration() =
+        runTest {
+            var requests = 0
+            val client =
+                HttpClient(
+                    MockEngine {
+                        val response =
+                            if (++requests == 1) {
+                                initializationAndSegmentResponse(endSegmentNumber = 1, durationMs = 1_000)
+                            } else {
+                                byteArrayOf()
+                            }
+                        respond(response, headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                    },
+                )
+            try {
+                val error =
+                    assertFailsWith<SabrProtocolException> {
+                        SabrAudioStream(client, bootstrap().copy(contentLengthBytes = null)).chunks().toList()
+                    }
+                assertTrue(error.message.orEmpty().startsWith("SABR made no audio progress for 3 requests"))
+                assertEquals(4, requests)
+            } finally {
+                client.close()
+            }
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
     fun waitsForPlaybackBeforeExceedingServerReadaheadTarget() =
         runTest {
             var requestCount = 0

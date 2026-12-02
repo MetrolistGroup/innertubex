@@ -7,6 +7,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
@@ -25,6 +26,89 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HttpResponseBodyTest {
+    @Test
+    fun prefixAtByteLimitStopsBeforeRejectingOverflow() =
+        runBlocking {
+            val limit = 60 * 1024
+            val prefix = "x".repeat(limit - 5) + "ready"
+            for (chunkSize in listOf(1021, 8192)) {
+                val channel = ByteChannel(autoFlush = true)
+                val producer =
+                    launch {
+                        try {
+                            val bytes = (prefix + "overflow").encodeToByteArray()
+                            var offset = 0
+                            while (offset < bytes.size) {
+                                val count = minOf(chunkSize, bytes.size - offset)
+                                channel.writeFully(bytes, offset, offset + count)
+                                offset += count
+                            }
+                        } catch (error: Exception) {
+                            // Accepting the prefix cancels the remaining producer writes.
+                            if (!channel.isClosedForRead) throw error
+                        } finally {
+                            channel.close()
+                        }
+                    }
+                val client = HttpClient(MockEngine { respond(channel) })
+                try {
+                    val checkedLengths = mutableListOf<Int>()
+                    val result =
+                        withTimeout(5_000) {
+                            client.prepareGet("https://example.test").execute { response ->
+                                response.bodyAsTextLimited(limit) {
+                                    checkedLengths += it.length
+                                    it.endsWith("ready")
+                                }
+                            }
+                        }
+                    assertEquals(prefix, result)
+                    assertEquals(limit, checkedLengths.last())
+                    assertTrue(channel.isClosedForRead)
+                } finally {
+                    producer.cancel()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun finalPrefixCheckDoesNotSplitUtf8() =
+        runBlocking {
+            val limit = 60 * 1024
+            val expected = "x".repeat(limit - 1)
+            val bytes = (expected + "\u20acoverflow").encodeToByteArray()
+            val client = HttpClient(MockEngine { respond(ByteReadChannel(bytes)) })
+            try {
+                client.prepareGet("https://example.test").execute { response ->
+                    assertEquals(expected, response.bodyAsTextLimited(limit) { it.length == expected.length })
+                }
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun exactByteLimitStillAcceptsEofAndRejectsOverflow() =
+        runBlocking {
+            val limit = 60 * 1024
+            for (extra in 0..1) {
+                val body = "x".repeat(limit + extra)
+                val client = HttpClient(MockEngine { respond(ByteReadChannel(body)) })
+                try {
+                    client.prepareGet("https://example.test").execute { response ->
+                        if (extra == 0) {
+                            assertEquals(body, response.bodyAsTextLimited(limit) { false })
+                        } else {
+                            assertFailsWith<ResponseTooLargeException> { response.bodyAsTextLimited(limit) { false } }
+                        }
+                    }
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
     @Test
     fun coreResponsesStopOversizedStreamsBeforeEof() =
         runBlocking {

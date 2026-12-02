@@ -1,6 +1,7 @@
 package com.metrolist.innertubex.extraction
 
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.strategy.ClientFailureKind
 import com.metrolist.innertubex.extraction.strategy.ClientFallbackStrategy
@@ -20,6 +21,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
@@ -2139,10 +2141,17 @@ class InnerTubeExtractorTest {
     fun unapprovedVideoUrlIsRejected() =
         runBlocking {
             val response =
-                VIDEO_RESPONSE.replace(
-                    "{\"itag\":136,\"url\":\"https://r.googlevideo.com",
-                    "{\"itag\":136,\"url\":\"https://evil.test",
-                )
+                VIDEO_RESPONSE
+                    .replace(
+                        "{\"itag\":136,\"url\":\"https://r.googlevideo.com",
+                        "{\"itag\":136,\"url\":\"https://evil.test",
+                    ).replace(
+                        "{\"itag\":247,\"url\":\"https://r.googlevideo.com",
+                        "{\"itag\":247,\"url\":\"https://evil.test",
+                    ).replace(
+                        "{\"itag\":313,\"url\":\"https://r.googlevideo.com",
+                        "{\"itag\":313,\"url\":\"https://evil.test",
+                    )
             val client = jsonClient(response)
 
             assertFailsWith<StreamResolveException> {
@@ -2554,6 +2563,779 @@ class InnerTubeExtractorTest {
             client.close()
         }
 
+    @Test
+    fun stageDiagnosticsExcludeProviderAndConfigExceptionMessages() =
+        runBlocking {
+            for (stage in listOf("cipher", "config")) {
+                val marker = "fixture-sensitive-cookie-and-signed-url"
+                val client =
+                    jsonClient(
+                        HIGH_QUALITY_CIPHER_RESPONSE.replace(
+                            "\"url\":\"https://r.googlevideo.com/videoplayback\"",
+                            "\"signatureCipher\":\"encrypted\"",
+                        ),
+                    )
+                val parser =
+                    if (stage == "config") {
+                        object : YtConfigParser {
+                            override suspend fun fetchConfig(
+                                videoId: String,
+                                useLoginCookies: Boolean,
+                            ): PlayerConfig = throw IllegalStateException(marker)
+                        }
+                    } else {
+                        CountingParser()
+                    }
+                val cipher =
+                    object : ExtractionCipherService by AudioOnlyCipherService {
+                        override suspend fun processFormats(
+                            playerUrl: String,
+                            formats: List<PlayerResponse.StreamingData.Format>,
+                        ): List<PlayerResponse.StreamingData.Format> = throw IllegalStateException(marker)
+                    }
+                val tube = InnerTube(client, retryDelay = {})
+                try {
+                    val failure =
+                        assertFailsWith<StreamResolveException> {
+                            makeExtractor(client, tube, parser, cipherService = cipher)
+                                .extract(
+                                    "video",
+                                    ContentHints(playbackClientOverrideId = "VISIONOS"),
+                                    audioQuality = AudioQuality.HIGH,
+                                )
+                        }
+                    val diagnostics = assertNotNull(failure.diagnostics)
+                    assertTrue(diagnostics.attempts.any { it.outcome == "$stage:IllegalStateException" })
+                    assertFalse(marker in diagnostics.toString())
+                } finally {
+                    tube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun replacementLookupUsesTheOriginalExtractionDeadline() =
+        runBlocking {
+            val lookupStarted = CompletableDeferred<Unit>()
+            val lookupCancelled = CompletableDeferred<Unit>()
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        if (request.url.encodedPath.endsWith("navigation/resolve_url")) {
+                            lookupStarted.complete(Unit)
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                lookupCancelled.complete(Unit)
+                            }
+                        } else {
+                            respond(UNPLAYABLE_RESPONSE, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
+                    },
+                ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+            val tube = InnerTube(client, retryDelay = {})
+            try {
+                val extractor =
+                    makeExtractor(client, tube, CountingParser(), cipherService = AudioOnlyCipherService, extractionTimeBudgetMs = 1_500)
+                val failure =
+                    withTimeout(5_000) {
+                        assertFailsWith<StreamResolveException> { extractor.extract("wxI-VHJFDdo", ContentHints()) }
+                    }
+                assertTrue(lookupStarted.isCompleted)
+                assertTrue(lookupCancelled.isCompleted)
+                assertTrue(failure.cause is PlayerRequestBudgetExhaustedException)
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun replacementLookupStillCancelsWhenTheSessionChanges() =
+        runBlocking {
+            lateinit var tube: InnerTube
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        val payload =
+                            if (request.url.encodedPath.endsWith("navigation/resolve_url")) {
+                                tube.cookie = "SAPISID=changed"
+                                """{"endpoint":{"watchEndpoint":{"videoId":"1-Tw5KX2Pb4"}}}"""
+                            } else {
+                                UNPLAYABLE_RESPONSE
+                            }
+                        respond(payload, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    },
+                ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+            tube = InnerTube(client, retryDelay = {})
+            try {
+                assertFailsWith<CancellationException> {
+                    makeExtractor(client, tube, CountingParser(), cipherService = AudioOnlyCipherService)
+                        .extract("wxI-VHJFDdo", ContentHints())
+                }
+            } finally {
+                tube.close()
+                client.close()
+            }
+            Unit
+        }
+
+    @Test
+    fun eitherFailedLengthProbeCancelsItsStalledSibling() =
+        runBlocking {
+            for (failedStream in listOf("audio", "video")) {
+                val stalledStarted = CompletableDeferred<Unit>()
+                val stalledCancelled = CompletableDeferred<Unit>()
+                val response =
+                    BOUNDED_VIDEO_RESPONSE.replace(
+                        "\"bitrate\":128000,\"contentLength\":1234",
+                        "\"bitrate\":128000",
+                    )
+                val client =
+                    HttpClient(
+                        MockEngine { request ->
+                            when {
+                                request.method != HttpMethod.Head -> {
+                                    respond(response, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                                }
+
+                                request.url.parameters["stream"] == failedStream -> {
+                                    stalledStarted.await()
+                                    respond("", HttpStatusCode.Forbidden)
+                                }
+
+                                else -> {
+                                    stalledStarted.complete(Unit)
+                                    try {
+                                        awaitCancellation()
+                                    } finally {
+                                        stalledCancelled.complete(Unit)
+                                    }
+                                }
+                            }
+                        },
+                    ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+                val tube = InnerTube(client, retryDelay = {})
+                try {
+                    withTimeout(2_000) {
+                        assertFailsWith<StreamResolveException> {
+                            makeExtractor(client, tube, CountingParser(), IosFallback, AudioOnlyCipherService)
+                                .extract("video", ContentHints(wantVideo = true, playbackClientOverrideId = "IOS"))
+                        }
+                        stalledCancelled.await()
+                    }
+                } finally {
+                    tube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun coldPrewarmStartsCipherAndConfigBeforeVisitorBootstrapCompletes() =
+        runBlocking {
+            val cipherStarted = CompletableDeferred<Unit>()
+            val configStarted = CompletableDeferred<Unit>()
+            val visitorStarted = CompletableDeferred<Unit>()
+            val releaseVisitor = CompletableDeferred<Unit>()
+            var tokenCalls = 0
+            var preloads = 0
+            val fields = MutableList<String?>(14) { null }.also { it[13] = "visitor" }
+            val visitorResponse =
+                fields.joinToString(prefix = ")]}'\n\n[[\"yt.sw.adr\",null,[[[", postfix = "]]]]]") { it?.let { "\"$it\"" } ?: "null" }
+            val client =
+                HttpClient(
+                    MockEngine {
+                        visitorStarted.complete(Unit)
+                        releaseVisitor.await()
+                        respond(visitorResponse, HttpStatusCode.OK)
+                    },
+                )
+            val tube = InnerTube(client, retryDelay = {})
+            val provider =
+                object : TokenProvider {
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult? {
+                        assertEquals("visitor", visitorData)
+                        tokenCalls++
+                        return null
+                    }
+                }
+            val parser =
+                object : YtConfigParser {
+                    override suspend fun fetchConfig(
+                        videoId: String,
+                        useLoginCookies: Boolean,
+                    ): PlayerConfig {
+                        configStarted.complete(Unit)
+                        return PlayerConfig("https://www.youtube.com/s/player/test/base.js", 123, null, null)
+                    }
+                }
+            val cipher =
+                object : ExtractionCipherService by AudioOnlyCipherService {
+                    override suspend fun initialize() {
+                        cipherStarted.complete(Unit)
+                    }
+
+                    override suspend fun preloadPlayerCode(playerUrl: String) {
+                        preloads++
+                    }
+                }
+            val extractor = InnerTubeExtractor(parser, PlayerClientDirector(tube, DirectFallback, provider), cipher, tube, provider)
+            val prewarm = async { extractor.prewarm() }
+            try {
+                withTimeout(2_000) {
+                    visitorStarted.await()
+                    cipherStarted.await()
+                    configStarted.await()
+                }
+                assertEquals(0, tokenCalls)
+                releaseVisitor.complete(Unit)
+                withTimeout(2_000) { prewarm.await() }
+                assertEquals(1, tokenCalls)
+                assertEquals(1, preloads)
+            } finally {
+                prewarm.cancelAndJoin()
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun audioFallbackKeepsAUsableOriginalAheadOfADirectDub() =
+        runBlocking {
+            val response =
+                """
+                {"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+                {"itag":141,"signatureCipher":"best-original","mimeType":"audio/mp4","bitrate":256000,
+                 "audioTrack":{"id":"original","audioIsDefault":true}},
+                {"itag":140,"signatureCipher":"other-original","mimeType":"audio/mp4","bitrate":128000,
+                 "audioTrack":{"id":"original","audioIsDefault":true}},
+                {"itag":139,"url":"https://r.googlevideo.com/videoplayback?track=dub","mimeType":"audio/mp4","bitrate":64000,
+                 "audioTrack":{"id":"dub","audioIsDefault":false}}]}}
+                """.trimIndent()
+            val client = jsonClient(response)
+            val tube = InnerTube(client, retryDelay = {})
+            val cipher =
+                object : ExtractionCipherService by AudioOnlyCipherService {
+                    override suspend fun processFormats(
+                        playerUrl: String,
+                        formats: List<PlayerResponse.StreamingData.Format>,
+                    ) = formats.map {
+                        when (it.itag) {
+                            141 -> it.copy(url = null)
+                            140 -> it.copy(url = "https://r.googlevideo.com/videoplayback?track=original")
+                            else -> it
+                        }
+                    }
+                }
+            try {
+                val stream =
+                    makeExtractor(client, tube, CountingParser(), cipherService = cipher)
+                        .extract("video", ContentHints(), audioQuality = AudioQuality.HIGH)
+                assertEquals(140, stream?.itag)
+                assertTrue(assertNotNull(stream).audioUrl.contains("track=original"))
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun directVideoWaitsForHigherCipheredQualityAndRemainsAFallback() =
+        runBlocking {
+            for (mode in listOf("solve", "reject", "throw")) {
+                val response =
+                    VIDEO_RESPONSE.replace(
+                        "\"itag\":247,\"url\":\"https://r.googlevideo.com/videoplayback\"",
+                        "\"itag\":247,\"signatureCipher\":\"encrypted\"",
+                    )
+                val client = jsonClient(response)
+                val tube = InnerTube(client, retryDelay = {})
+                val attemptedItags = mutableListOf<Int>()
+                val cipher =
+                    object : ExtractionCipherService by AudioOnlyCipherService {
+                        override suspend fun processFormats(
+                            playerUrl: String,
+                            formats: List<PlayerResponse.StreamingData.Format>,
+                        ): List<PlayerResponse.StreamingData.Format> {
+                            attemptedItags += formats.map { it.itag }
+                            if (mode == "throw") throw IllegalStateException("Fixture cipher failure")
+                            return formats.map {
+                                if (it.itag == 247) {
+                                    it.copy(url = "https://r.googlevideo.com/videoplayback?quality=1080".takeIf { mode == "solve" })
+                                } else {
+                                    it
+                                }
+                            }
+                        }
+                    }
+                try {
+                    val stream =
+                        makeExtractor(client, tube, CountingParser(), cipherService = cipher)
+                            .extract("video", ContentHints(wantVideo = true, maxVideoHeight = 1080))
+                    assertEquals(if (mode == "solve") 1080 else 720, stream?.videoHeight)
+                    assertTrue(247 in attemptedItags)
+                    assertFalse(313 in attemptedItags)
+                } finally {
+                    tube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun malformedPreferredAudioStillUsesAValidAlternative() =
+        runBlocking {
+            for (ciphered in listOf(false, true)) {
+                val badLocation =
+                    if (ciphered) "\"signatureCipher\":\"encrypted\"" else "\"url\":\"https://r.googlevideo.com/invalid\""
+                val response =
+                    """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+                    {"itag":141,$badLocation,"mimeType":"audio/mp4","bitrate":256000},
+                    {"itag":140,"url":"https://r.googlevideo.com/videoplayback","mimeType":"audio/mp4","bitrate":128000}]}}"""
+                val client = jsonClient(response)
+                val tube = InnerTube(client, retryDelay = {})
+                val cipher =
+                    object : ExtractionCipherService by AudioOnlyCipherService {
+                        override suspend fun processFormats(
+                            playerUrl: String,
+                            formats: List<PlayerResponse.StreamingData.Format>,
+                        ) = formats.map { if (it.itag == 141) it.copy(url = "https://r.googlevideo.com/invalid") else it }
+                    }
+                try {
+                    val stream =
+                        makeExtractor(client, tube, CountingParser(), cipherService = cipher)
+                            .extract("video", ContentHints(), audioQuality = AudioQuality.HIGH)
+                    assertEquals(140, stream?.itag)
+                } finally {
+                    tube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun malformedPreferredVideoStillUsesALowerCipheredAlternative() =
+        runBlocking {
+            val response =
+                VIDEO_RESPONSE.replace(
+                    "\"url\":\"https://r.googlevideo.com/videoplayback\"",
+                    "\"signatureCipher\":\"encrypted\"",
+                )
+            val client = jsonClient(response)
+            val tube = InnerTube(client, retryDelay = {})
+            val cipher =
+                object : ExtractionCipherService by AudioOnlyCipherService {
+                    override suspend fun processFormats(
+                        playerUrl: String,
+                        formats: List<PlayerResponse.StreamingData.Format>,
+                    ) = formats.map {
+                        it.copy(url = "https://r.googlevideo.com/" + if (it.itag == 247) "invalid" else "videoplayback")
+                    }
+                }
+            try {
+                val stream =
+                    makeExtractor(client, tube, CountingParser(), cipherService = cipher)
+                        .extract("video", ContentHints(wantVideo = true, maxVideoHeight = 1080))
+                assertEquals(720, stream?.videoHeight)
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun expiredPreferredAudioStillUsesALiveAlternative() =
+        runBlocking {
+            val response =
+                """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+                {"itag":141,"url":"https://r.googlevideo.com/videoplayback?expire=900","mimeType":"audio/mp4","bitrate":256000},
+                {"itag":140,"url":"https://r.googlevideo.com/videoplayback?expire=1100","mimeType":"audio/mp4","bitrate":128000}]}}"""
+            val client = jsonClient(response)
+            val tube = InnerTube(client, retryDelay = {})
+            try {
+                val stream =
+                    makeExtractor(
+                        client,
+                        tube,
+                        CountingParser(),
+                        cipherService = AudioOnlyCipherService,
+                        now = { Instant.fromEpochSeconds(1000) },
+                    ).extract("video", ContentHints(), audioQuality = AudioQuality.HIGH)
+                assertEquals(140, stream?.itag)
+                assertEquals(Instant.fromEpochSeconds(1100), stream?.expiresAt)
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun allTransportReturnPathsRejectExpiredUrls() =
+        runBlocking {
+            val hls =
+                """{"playabilityStatus":{"status":"OK"},"streamingData":{
+                "hlsManifestUrl":"https://www.youtube.com/api/manifest/hls/expire/900/file.m3u8"}}"""
+            val sabrManifest = assertNotNull(PlaybackClientCatalog.findManifest("VISIONOS_SABR"))
+            val sabrFallback =
+                object : ClientFallbackStrategy {
+                    override fun resolveClients(hints: ContentHints) = listOf(sabrManifest.client)
+
+                    override fun selectClients(request: ClientSelectionRequest) =
+                        ClientSelectionResult(listOf(SelectedClient(sabrManifest.client, sabrManifest)))
+                }
+            val cases =
+                listOf(
+                    Triple(DIRECT_RESPONSE.replace("expire=9999999999", "expire=900"), DirectFallback, ContentHints()),
+                    Triple(hls, DirectFallback, ContentHints(isLive = true)),
+                    Triple(
+                        hls.replace(
+                            "\"streamingData\":{",
+                            "\"streamingData\":{\"adaptiveFormats\":[{\"itag\":140,\"url\":\"https://r.googlevideo.com/invalid\"," +
+                                "\"mimeType\":\"audio/mp4\",\"bitrate\":128000}],",
+                        ),
+                        DirectFallback,
+                        ContentHints(),
+                    ),
+                    Triple(PROGRESSIVE_RESPONSE.replace("expire=9999999999", "expire=900"), ProgressiveFallback, ContentHints()),
+                    Triple(
+                        SABR_RESPONSE.replace("videoplayback?sabr=1", "videoplayback?sabr=1&expire=900"),
+                        sabrFallback,
+                        ContentHints(),
+                    ),
+                    Triple(
+                        HIGH_QUALITY_CIPHER_RESPONSE.replace("\"streamingData\":{", "\"streamingData\":{\"expiresInSeconds\":60,"),
+                        DirectFallback,
+                        ContentHints(),
+                    ),
+                )
+            for ((index, case) in cases.withIndex()) {
+                val (response, fallback, hints) = case
+                val client = jsonClient(response)
+                val tube = InnerTube(client, retryDelay = {})
+                val cipher =
+                    object : ExtractionCipherService by AudioOnlyCipherService {
+                        override suspend fun processFormats(
+                            playerUrl: String,
+                            formats: List<PlayerResponse.StreamingData.Format>,
+                        ) = formats.map { it.copy(url = "https://r.googlevideo.com/videoplayback?expire=900") }
+                    }
+                try {
+                    assertFailsWith<StreamResolveException>("transport case $index") {
+                        makeExtractor(client, tube, CountingParser(), fallback, cipher, now = { Instant.fromEpochSeconds(1000) })
+                            .extract("video", hints, audioQuality = AudioQuality.HIGH)
+                    }
+                } finally {
+                    tube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun boundedProbeCannotReturnAStreamThatExpiredWhileItWaited() =
+        runBlocking {
+            var currentTime = Instant.fromEpochSeconds(1000)
+            val response = DIRECT_RESPONSE.replace("expire=9999999999", "expire=1001")
+            var probes = 0
+            val client =
+                HttpClient(
+                    MockEngine { request ->
+                        if (request.method == HttpMethod.Head) {
+                            probes++
+                            currentTime = Instant.fromEpochSeconds(1002)
+                            respond("", HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, "1234"))
+                        } else {
+                            respond(response, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
+                    },
+                ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+            val tube = InnerTube(client, retryDelay = {})
+            try {
+                assertFailsWith<StreamResolveException> {
+                    makeExtractor(client, tube, CountingParser(), IosFallback, AudioOnlyCipherService, now = { currentTime })
+                        .extract("video", ContentHints(playbackClientOverrideId = "IOS"))
+                }
+                assertEquals(1, probes)
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun preRollWaitCannotReturnAnExpiredDirectOrCipheredStream() =
+        runBlocking {
+            for (ciphered in listOf(false, true)) {
+                val response =
+                    DIRECT_RESPONSE
+                        .replace("expire=9999999999", "expire=1001")
+                        .replaceFirst(
+                            "\"streamingData\":{",
+                            "\"adPlacements\":[{\"adPlacementRenderer\":{\"config\":{\"adPlacementConfig\":" +
+                                "{\"kind\":\"AD_PLACEMENT_KIND_START\"}},\"renderer\":{\"instreamVideoAdRenderer\":" +
+                                "{\"skipOffsetMilliseconds\":300}}}}],\"streamingData\":{",
+                        ).let {
+                            if (ciphered) {
+                                it.replace(
+                                    "\"url\":\"https://r.googlevideo.com/videoplayback?expire=1001\"",
+                                    "\"signatureCipher\":\"encrypted\"",
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                val client = jsonClient(response)
+                val tube = InnerTube(client, retryDelay = {})
+                val cipher =
+                    object : ExtractionCipherService by AudioOnlyCipherService {
+                        override suspend fun processFormats(
+                            playerUrl: String,
+                            formats: List<PlayerResponse.StreamingData.Format>,
+                        ) = formats.map { it.copy(url = "https://r.googlevideo.com/videoplayback?expire=1001") }
+                    }
+                var currentTime = Instant.fromEpochSeconds(1000)
+                val preRollSelected = CompletableDeferred<Unit>()
+                val extractor =
+                    makeExtractor(
+                        client,
+                        tube,
+                        CountingParser(),
+                        ContentAwareFallbackStrategy(),
+                        cipher,
+                        now = { currentTime },
+                        logger =
+                            InnerTubeLogger { event ->
+                                if (event.message == "direct stream selected" || event.message == "stream selected") {
+                                    preRollSelected.complete(Unit)
+                                }
+                            },
+                    )
+                val advanceClock =
+                    launch {
+                        preRollSelected.await()
+                        currentTime = Instant.fromEpochSeconds(1002)
+                    }
+                try {
+                    assertFailsWith<StreamResolveException> {
+                        extractor.extract("video", ContentHints(isExplicit = true, playbackClientOverrideId = "TVHTML5_SAMSUNG"))
+                    }
+                    assertTrue(preRollSelected.isCompleted)
+                    assertEquals(Instant.fromEpochSeconds(1002), currentTime)
+                } finally {
+                    advanceClock.cancelAndJoin()
+                    tube.close()
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun tvDiscoveryRejectsABaselineThatExpiresDuringCredentialLookup() =
+        runBlocking {
+            var currentTime = Instant.fromEpochSeconds(1000)
+            val client = jsonClient(DIRECT_RESPONSE.replace("expire=9999999999", "expire=1001"))
+            val tube = InnerTube(client, retryDelay = {})
+            val provider =
+                object : TvBearerCredentialProvider {
+                    override suspend fun getCredential(
+                        videoId: String,
+                        sessionGeneration: Long,
+                    ): TvBearerCredential? {
+                        currentTime = Instant.fromEpochSeconds(1002)
+                        return null
+                    }
+
+                    override suspend fun isCredentialCurrent(credential: TvBearerCredential) = true
+                }
+            try {
+                val extractor =
+                    makeExtractor(client, tube, CountingParser(), cipherService = AudioOnlyCipherService, now = { currentTime })
+                val failure =
+                    assertFailsWith<StreamResolveException> {
+                        extractor.extractWithAuthenticatedTvDiscovery("video", true, provider)
+                    }
+                assertEquals(StreamResolveException.Reason.NO_PLAYABLE_STREAM, failure.reason)
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
+    @Test
+    fun expiryDuringAProbeReselectsALiveFormatInTheSameResponse() =
+        runBlocking {
+            for (ciphered in listOf(false, true)) {
+                var currentTime = Instant.fromEpochSeconds(1000)
+                val location =
+                    if (ciphered) "\"signatureCipher\":\"synthetic\"" else "\"url\":\"https://r.googlevideo.com/videoplayback?expire=1001\""
+                val response =
+                    """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+                    {"itag":141,$location,"mimeType":"audio/mp4","bitrate":256000},
+                    {"itag":140,"url":"https://r.googlevideo.com/videoplayback?expire=1100","mimeType":"audio/mp4","bitrate":128000,"contentLength":100}]}}"""
+                var probes = 0
+                val engine =
+                    MockEngine { request ->
+                        if (request.method == HttpMethod.Head) {
+                            probes++
+                            currentTime = Instant.fromEpochSeconds(1002)
+                            respond("", HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, "1234"))
+                        } else {
+                            respond(response, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
+                    }
+                val client = HttpClient(engine)
+                val tube = InnerTube(client, retryDelay = {})
+                val cipher =
+                    object : ExtractionCipherService by AudioOnlyCipherService {
+                        override suspend fun processFormats(
+                            playerUrl: String,
+                            formats: List<PlayerResponse.StreamingData.Format>,
+                        ) = formats.map {
+                            if (it.itag == 141) it.copy(url = "https://r.googlevideo.com/videoplayback?expire=1001") else it
+                        }
+                    }
+                try {
+                    val stream =
+                        makeExtractor(client, tube, CountingParser(), IosFallback, cipher, now = { currentTime })
+                            .extract(
+                                "video",
+                                ContentHints(playbackClientOverrideId = "IOS".takeUnless { ciphered }),
+                                audioQuality = AudioQuality.HIGH,
+                            )
+                    assertEquals(140, stream?.itag)
+                    assertEquals(Instant.fromEpochSeconds(1100), stream?.expiresAt)
+                    assertEquals(1, probes)
+                } finally {
+                    tube.close()
+                    client.close()
+                    engine.close()
+                }
+            }
+        }
+
+    @Test
+    fun rejectedFirstResponseStillRequestsTheNextClient() =
+        runBlocking {
+            for (firstUrl in listOf("https://r.googlevideo.com/videoplayback?expire=900", "https://r.googlevideo.com/invalid")) {
+                val requests = mutableListOf<String>()
+                val engine =
+                    MockEngine { request ->
+                        val clientName =
+                            Json
+                                .parseToJsonElement((request.body as TextContent).text)
+                                .jsonObject["context"]!!
+                                .jsonObject["client"]!!
+                                .jsonObject["clientName"]!!
+                                .jsonPrimitive.content
+                        requests += clientName
+                        val url =
+                            if (clientName ==
+                                YouTubeClient.VISIONOS.clientName
+                            ) {
+                                firstUrl
+                            } else {
+                                "https://r.googlevideo.com/videoplayback?expire=1100"
+                            }
+                        respond(
+                            """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"itag":140,"url":"$url","mimeType":"audio/mp4","bitrate":128000,"contentLength":100}]}}""",
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    }
+                val client = HttpClient(engine)
+                val tube = InnerTube(client, retryDelay = {}).also { it.visitorData = "fixture-visitor" }
+                val fallback =
+                    object : ClientFallbackStrategy {
+                        override fun resolveClients(hints: ContentHints) = listOf(YouTubeClient.VISIONOS, YouTubeClient.IOS)
+
+                        override fun selectClients(request: ClientSelectionRequest) =
+                            ClientSelectionResult(resolveClients(request.hints).map(::SelectedClient))
+                    }
+                try {
+                    val stream =
+                        makeExtractor(
+                            client,
+                            tube,
+                            CountingParser(),
+                            fallback,
+                            AudioOnlyCipherService,
+                            now = { Instant.fromEpochSeconds(1000) },
+                        ).extract("video", ContentHints())
+                    assertEquals(YouTubeClient.IOS.clientName, stream?.clientName)
+                    assertEquals(listOf(YouTubeClient.VISIONOS.clientName, YouTubeClient.IOS.clientName), requests.distinct())
+                } finally {
+                    tube.close()
+                    client.close()
+                    engine.close()
+                }
+            }
+        }
+
+    @Test
+    fun tvDiscoveryComparesQualityOnlyAgainstALiveBaseline() =
+        runBlocking {
+            for (baselineExpiry in listOf(1001L, 1100L)) {
+                for (candidateBitrate in listOf(128000, 96000)) {
+                    var currentTime = Instant.fromEpochSeconds(1000)
+                    var bearerRequests = 0
+                    val engine =
+                        MockEngine { request ->
+                            val bearer = request.headers[HttpHeaders.Authorization]?.startsWith("Bearer ") == true
+                            if (bearer) bearerRequests++
+                            val response =
+                                if (bearer) {
+                                    DIRECT_RESPONSE
+                                        .replace(
+                                            "expire=9999999999",
+                                            "expire=1200",
+                                        ).replace("128000", candidateBitrate.toString())
+                                } else {
+                                    DIRECT_RESPONSE.replace("expire=9999999999", "expire=$baselineExpiry")
+                                }
+                            respond(response, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                        }
+                    val client = HttpClient(engine)
+                    val tube =
+                        InnerTube(client, retryDelay = {}).also {
+                            it.cookie = "SAPISID=synthetic-cookie"
+                            it.visitorData = "fixture-visitor"
+                        }
+                    val provider =
+                        object : TvBearerCredentialProvider {
+                            override suspend fun getCredential(
+                                videoId: String,
+                                sessionGeneration: Long,
+                            ): TvBearerCredential {
+                                currentTime = Instant.fromEpochSeconds(1002)
+                                return TvBearerCredential("synthetic-bearer", "TVHTML5", Clock.System.now() + 1.hours, sessionGeneration)
+                            }
+
+                            override suspend fun isCredentialCurrent(credential: TvBearerCredential) = true
+                        }
+                    try {
+                        val stream =
+                            makeExtractor(client, tube, CountingParser(), cipherService = AudioOnlyCipherService, now = { currentTime })
+                                .extractWithAuthenticatedTvDiscovery("video", true, provider)
+                        val expiredBaseline = baselineExpiry == 1001L
+                        assertEquals(if (expiredBaseline) candidateBitrate else 128000, stream?.bitrate)
+                        assertEquals(Instant.fromEpochSeconds(if (expiredBaseline) 1200 else baselineExpiry), stream?.expiresAt)
+                        assertEquals(1, bearerRequests)
+                    } finally {
+                        tube.close()
+                        client.close()
+                        engine.close()
+                    }
+                }
+            }
+        }
+
     private fun extractor(
         client: HttpClient,
         fallback: com.metrolist.innertubex.extraction.strategy.ClientFallbackStrategy = DirectFallback,
@@ -2567,14 +3349,18 @@ class InnerTubeExtractorTest {
         cipherService: ExtractionCipherService = YouTubeCipherService(client),
         tvBearerProviderTimeoutMs: Long = 8_000,
         now: () -> Instant = { Clock.System.now() },
+        extractionTimeBudgetMs: Long = 30_000,
+        logger: InnerTubeLogger = InnerTubeLogger.NONE,
     ): InnerTubeExtractor =
         InnerTubeExtractor(
             configParser = parser,
-            clientDirector = PlayerClientDirector(innerTube, fallback, NoTokenProvider),
+            clientDirector = PlayerClientDirector(innerTube, fallback, NoTokenProvider, now = now),
             cipherService = cipherService,
             innerTube = innerTube,
             tvBearerProviderTimeoutMs = tvBearerProviderTimeoutMs,
             now = now,
+            extractionTimeBudgetMs = extractionTimeBudgetMs,
+            logger = logger,
         )
 
     private fun jsonClient(body: String) =

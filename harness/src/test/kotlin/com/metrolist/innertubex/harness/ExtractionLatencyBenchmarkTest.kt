@@ -43,8 +43,9 @@ class ExtractionLatencyBenchmarkTest {
         runBlocking {
             var configs = 0
             val http = http(SABR_RESPONSE)
+            val tube = InnerTube(http).also { it.visitorData = "fixture-visitor" }
+            val cipher = YouTubeCipherService(http)
             try {
-                val tube = InnerTube(http).also { it.visitorData = "fixture-visitor" }
                 val extractor =
                     InnerTubeExtractor(
                         parser {
@@ -52,7 +53,7 @@ class ExtractionLatencyBenchmarkTest {
                             delay(STAGE_MS)
                             config()
                         },
-                        YouTubeCipherService(http),
+                        cipher,
                         tube,
                     )
                 val start = TimeSource.Monotonic.markNow()
@@ -61,7 +62,10 @@ class ExtractionLatencyBenchmarkTest {
                 assertEquals("VISIONOS_SABR__nopo", stream.profileId)
                 assertEquals(0, configs)
             } finally {
+                cipher.dispose()
+                tube.close()
                 http.close()
+                http.engine.close()
             }
         }
 
@@ -72,8 +76,8 @@ class ExtractionLatencyBenchmarkTest {
                 val publicReady = CompletableDeferred<Unit>()
                 val warmed = mutableSetOf<String>()
                 val http = http(DIRECT_RESPONSE)
+                val tube = InnerTube(http).also { it.cookie = "SAPISID=fixture" }
                 try {
-                    val tube = InnerTube(http).also { it.cookie = "SAPISID=fixture" }
                     val cipher =
                         object : ExtractionCipherService {
                             override suspend fun initialize() {}
@@ -105,7 +109,9 @@ class ExtractionLatencyBenchmarkTest {
                     extractor.prewarm()
                     assertEquals(setOf(PUBLIC_PLAYER, AUTH_PLAYER), warmed)
                 } finally {
+                    tube.close()
                     http.close()
+                    http.engine.close()
                 }
             }
         }
@@ -115,8 +121,8 @@ class ExtractionLatencyBenchmarkTest {
         runBlocking {
             val http = http(DIRECT_RESPONSE)
             val cipher = YouTubeCipherService(http)
+            val tube = InnerTube(http).also { it.cookie = "SAPISID=fixture" }
             try {
-                val tube = InnerTube(http).also { it.cookie = "SAPISID=fixture" }
                 val extractor =
                     InnerTubeExtractor(
                         parser { authenticated -> config(if (authenticated) AUTH_PLAYER else PUBLIC_PLAYER) },
@@ -131,7 +137,9 @@ class ExtractionLatencyBenchmarkTest {
                 assertEquals(before, (http.engine as MockEngine).requestHistory.size)
             } finally {
                 cipher.dispose()
+                tube.close()
                 http.close()
+                http.engine.close()
             }
         }
 
@@ -139,12 +147,13 @@ class ExtractionLatencyBenchmarkTest {
     fun coldCipherPreparationOverlapsPlayerRequest() =
         runBlocking {
             val http = http(DIRECT_RESPONSE.replace("videoplayback", "videoplayback?n=abc"), requireCipherOverlap = true)
+            val tube = InnerTube(http).also { it.visitorData = "fixture-visitor" }
+            val cipher = YouTubeCipherService(http)
             try {
-                val tube = InnerTube(http).also { it.visitorData = "fixture-visitor" }
                 val extractor =
                     InnerTubeExtractor(
                         parser { config() },
-                        YouTubeCipherService(http),
+                        cipher,
                         tube,
                         fallbackStrategy = fixed("WEB_REMIX"),
                         tokenProvider = provider(0),
@@ -155,31 +164,52 @@ class ExtractionLatencyBenchmarkTest {
                 println("latency cold-cipher ms=$elapsed")
                 assertEquals(1, (http.engine as MockEngine).requestHistory.count { it.url.encodedPath.endsWith(".js") })
             } finally {
+                cipher.dispose()
+                tube.close()
                 http.close()
+                http.engine.close()
             }
         }
 
     @Test
     fun forcedGvsMintOverlapsPlayerRequestAndKeepsTokenRequired() =
         runBlocking {
-            val http = http(DIRECT_RESPONSE)
+            val tokenStarted = CompletableDeferred<Unit>()
+            val playerStarted = CompletableDeferred<Unit>()
+            val http =
+                http(
+                    DIRECT_RESPONSE,
+                    beforePlayer = {
+                        playerStarted.complete(Unit)
+                        withTimeout(2_000) { tokenStarted.await() }
+                    },
+                )
+            val tube = InnerTube(http).also { it.visitorData = "fixture-visitor" }
+            val cipher = YouTubeCipherService(http)
             try {
-                val tube = InnerTube(http).also { it.visitorData = "fixture-visitor" }
                 val extractor =
                     InnerTubeExtractor(
                         parser { config() },
-                        YouTubeCipherService(http),
+                        cipher,
                         tube,
                         fallbackStrategy = fixed("WEB_REMIX"),
-                        tokenProvider = provider(STAGE_MS),
+                        tokenProvider =
+                            provider(STAGE_MS) {
+                                tokenStarted.complete(Unit)
+                                withTimeout(2_000) { playerStarted.await() }
+                            },
                     )
                 val start = TimeSource.Monotonic.markNow()
                 val stream = assertNotNull(extractor.extract("video", ContentHints(playbackClientOverrideId = "WEB_REMIX")))
                 val elapsed = start.elapsedNow().inWholeMilliseconds
                 println("latency forced-gvs ms=$elapsed")
+                assertTrue(tokenStarted.isCompleted && playerStarted.isCompleted)
                 assertTrue(stream.profileId.endsWith("_po"))
             } finally {
+                cipher.dispose()
+                tube.close()
                 http.close()
+                http.engine.close()
             }
         }
 
@@ -203,29 +233,34 @@ class ExtractionLatencyBenchmarkTest {
                 ClientSelectionResult(listOf(SelectedClient(manifest.client, manifest)))
         }
 
-    private fun provider(latency: Long) =
-        object : TokenProvider {
-            override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+    private fun provider(
+        latency: Long,
+        beforeMint: suspend () -> Unit = {},
+    ) = object : TokenProvider {
+        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
 
-            override suspend fun getPoToken(
-                videoId: String,
-                visitorData: String,
-                cookie: String?,
-            ): PoTokenResult {
-                delay(latency)
-                return PoTokenResult("", "fixture-gvs", visitorData)
-            }
+        override suspend fun getPoToken(
+            videoId: String,
+            visitorData: String,
+            cookie: String?,
+        ): PoTokenResult {
+            beforeMint()
+            delay(latency)
+            return PoTokenResult("", "fixture-gvs", visitorData)
         }
+    }
 
     private fun http(
         response: String,
         requireCipherOverlap: Boolean = false,
+        beforePlayer: suspend () -> Unit = {},
     ): HttpClient {
         val playerStarted = CompletableDeferred<Unit>()
         val scriptStarted = CompletableDeferred<Unit>()
         return HttpClient(
             MockEngine { request ->
                 val script = request.url.encodedPath.endsWith(".js")
+                if (request.url.encodedPath == "/youtubei/v1/player") beforePlayer()
                 if (requireCipherOverlap) {
                     (if (script) scriptStarted else playerStarted).complete(Unit)
                     withTimeout(2_000) { (if (script) playerStarted else scriptStarted).await() }

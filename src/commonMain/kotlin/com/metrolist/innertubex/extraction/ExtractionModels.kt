@@ -185,6 +185,7 @@ internal data class ClientResult(
     val useSabr: Boolean = false,
     val bearerAuthenticated: Boolean = false,
     val visitorData: String? = null,
+    val responseReceivedAtEpochSeconds: Long? = null,
 ) {
     override fun toString(): String =
         "ClientResult(" +

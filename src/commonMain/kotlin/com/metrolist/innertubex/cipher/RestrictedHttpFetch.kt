@@ -3,6 +3,7 @@ package com.metrolist.innertubex.cipher
 import com.metrolist.innertubex.bodyAsTextLimited
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.compression.ContentEncoding
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -25,6 +26,7 @@ internal fun HttpClient.createNoRedirectClient(): HttpClient =
     HttpClient(engine) {
         expectSuccess = false
         followRedirects = false
+        install(ContentEncoding) { gzip() }
         // A fresh client does not inherit the caller's timeouts; per-request timeout {} blocks override these.
         install(HttpTimeout) {
             requestTimeoutMillis = DEFAULT_REQUEST_TIMEOUT_MS
