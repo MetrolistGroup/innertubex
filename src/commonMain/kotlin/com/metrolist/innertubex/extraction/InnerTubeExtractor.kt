@@ -1289,6 +1289,7 @@ class InnerTubeExtractor internal constructor(
                                 requestUserAgent = result.userAgent,
                                 requestOrigin = sabrRequestOrigin(result.clientName),
                                 videoFormat = videoFormat,
+                                allowWebmVideo = hints.allowWebmVideo,
                             ).copy(tokenVisitorData = result.visitorData)
                     }
                 val untransformedBootstrap = bootstrapResult.getOrNull()

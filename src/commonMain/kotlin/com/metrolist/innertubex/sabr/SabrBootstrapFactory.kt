@@ -36,6 +36,7 @@ fun PlayerResponse.toSabrBootstrap(
     requestOrigin: String? = null,
     serverAbrStreamingUrlOverride: String? = null,
     videoFormat: PlayerResponse.StreamingData.Format? = null,
+    allowWebmVideo: Boolean = true,
 ): SabrBootstrap {
     require(clientId > 0) { "SABR client ID must be positive" }
     val streaming = requireNotNull(streamingData) { "Player response has no streamingData" }
@@ -70,8 +71,10 @@ fun PlayerResponse.toSabrBootstrap(
             emptyList()
         } else {
             streaming.adaptiveFormats
-                .filter { !it.isAudio && (it.height ?: 0) > 0 && (it.lastModified?.toLongOrNull() ?: 0L) > 0L }
-                .groupBy { it.height }
+                .filter {
+                    !it.isAudio && (it.height ?: 0) > 0 && (it.lastModified?.toLongOrNull() ?: 0L) > 0L &&
+                        (allowWebmVideo || !it.mimeType.contains("webm", ignoreCase = true))
+                }.groupBy { it.height }
                 .values
                 .mapNotNull { selectBestVideoFormat(it, requireUrl = false) }
                 .map {

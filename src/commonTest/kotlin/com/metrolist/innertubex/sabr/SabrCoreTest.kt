@@ -451,6 +451,53 @@ class SabrCoreTest {
     }
 
     @Test
+    fun videoVariantsSkipWebmWhenTheHostCannotPlayIt() {
+        fun video(
+            itag: Int,
+            height: Int,
+            bitrate: Int,
+            mimeType: String,
+        ) = PlayerResponse.StreamingData.Format(
+            itag = itag,
+            mimeType = mimeType,
+            bitrate = bitrate,
+            width = height * 16 / 9,
+            height = height,
+            lastModified = "200",
+        )
+        val selected = video(136, 720, 1_000_000, "video/mp4; codecs=\"avc1\"")
+        val base = bootstrapPlayerResponse()
+        val streaming = checkNotNull(base.streamingData)
+        val response =
+            base.copy(
+                streamingData =
+                    streaming.copy(
+                        adaptiveFormats =
+                            streaming.adaptiveFormats +
+                                listOf(
+                                    selected,
+                                    video(247, 720, 800_000, "video/webm; codecs=\"vp9\""),
+                                    video(313, 2160, 9_000_000, "video/webm; codecs=\"vp9\""),
+                                ),
+                    ),
+            )
+
+        fun variants(allowWebmVideo: Boolean) =
+            response
+                .toSabrBootstrap(
+                    clientId = 3,
+                    clientVersion = "1",
+                    audioFormat = bootstrapAudioFormat(),
+                    videoFormat = selected,
+                    allowWebmVideo = allowWebmVideo,
+                ).videoVariants
+                .map { it.height to it.format.itag }
+
+        assertEquals(listOf(720 to 247, 2160 to 313), variants(allowWebmVideo = true).filter { it.first >= 720 })
+        assertEquals(listOf(720 to 136), variants(allowWebmVideo = false).filter { it.first >= 720 })
+    }
+
+    @Test
     fun sabrUrlRejectsUnexpectedPathsAndUserInfo() {
         assertFailsWith<SabrProtocolException> {
             requireAllowedSabrUrl("https://example.googlevideo.com/not-videoplayback")
