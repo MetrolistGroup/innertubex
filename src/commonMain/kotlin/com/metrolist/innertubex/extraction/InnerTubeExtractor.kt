@@ -568,6 +568,7 @@ class InnerTubeExtractor internal constructor(
                                 } ?: throw e
                             diagnostics.ensureSessionCurrent()
                             logger.i(TAG, "unavailable video replaced by its current YouTube Music ID")
+                            diagnostics.requestBudget.limitRemainingTo(1)
                             diagnostics =
                                 ExtractionDiagnostics(
                                     maxPlayerRequests = 1,
@@ -1670,19 +1671,20 @@ class InnerTubeExtractor internal constructor(
                     diagnostics = diagnostics,
                     result = result,
                 )
+            var processedVideoFormats = processedFormats.filter { it.width != null }
             var processedVideoFormat =
                 rawVideoCandidates.firstNotNullOfOrNull { candidate ->
-                    processedFormats.firstOrNull {
+                    processedVideoFormats.firstOrNull {
                         // processFormats keeps the solved n and nulls unresolved ones, so any URL left is ready.
-                        it.itag == candidate.itag && it.width != null && it.hasUsableMediaUrl(result)
+                        it.itag == candidate.itag && it.hasUsableMediaUrl(result)
                     }
                 }
             if (hints.wantVideo && processedVideoFormat == null && rawVideoCandidates.size != rawVideoFormats.size) {
-                val fallbackVideos =
+                processedVideoFormats =
                     processFormats(playerConfig.playerUrl, rawVideoFormats, diagnostics, result)
                         .filter { it.width != null && it.hasUsableMediaUrl(result) }
                 processedVideoFormat =
-                    selectBestVideoFormat(fallbackVideos, maxHeight = hints.maxVideoHeight ?: 2160)
+                    selectBestVideoFormat(processedVideoFormats, maxHeight = hints.maxVideoHeight ?: 2160)
             }
             logger.d(
                 TAG,
@@ -1722,6 +1724,14 @@ class InnerTubeExtractor internal constructor(
                 audioFormats = processedFormats
                 usableAudioFormats = audioFormats.filter { it.hasUsableMediaUrl(result) }
                 audioFormat = selectBestAudioFormat(usableAudioFormats, audioQuality)
+            }
+
+            if (processedVideoFormat?.hasUsableMediaUrl(result) == false) {
+                processedVideoFormat =
+                    selectBestVideoFormat(
+                        processedVideoFormats.filter { it.hasUsableMediaUrl(result) },
+                        maxHeight = hints.maxVideoHeight ?: 2160,
+                    )
             }
 
             if (audioFormat == null) {

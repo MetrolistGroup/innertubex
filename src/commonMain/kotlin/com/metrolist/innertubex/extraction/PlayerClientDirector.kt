@@ -1591,6 +1591,14 @@ internal class PlayerRequestBudget(
     val remaining: Int
         get() = if ((-deadline.elapsedNow()).isPositive()) remainingCount.load() else 0
 
+    fun limitRemainingTo(limit: Int) {
+        require(limit >= 0) { "Player request limit must not be negative" }
+        while (true) {
+            val current = remainingCount.load()
+            if (current <= limit || remainingCount.compareAndSet(current, limit)) return
+        }
+    }
+
     fun consume() {
         timeLeft(Duration.INFINITE)
         while (true) {

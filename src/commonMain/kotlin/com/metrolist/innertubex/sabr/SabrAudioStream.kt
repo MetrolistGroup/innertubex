@@ -578,7 +578,7 @@ private class SabrMediaStream(
                                     // Only time spent waiting on the network counts; emitting can block on player readahead.
                                     val readStart = TimeSource.Monotonic.markNow()
                                     // Drain control events for a bounded interval after the track ends.
-                                    if (ended || hasReachedFinalSequence()) {
+                                    if (ended || (newSegmentCount > 0 && hasReachedFinalSequence())) {
                                         if (trackEndDeadline == null) trackEndDeadline = readStart + TRACK_END_DRAIN_MS.milliseconds
                                         val timeLeft = -checkNotNull(trackEndDeadline).elapsedNow()
                                         if (withTimeoutOrNull(timeLeft) { channel.awaitContent() } == null) {

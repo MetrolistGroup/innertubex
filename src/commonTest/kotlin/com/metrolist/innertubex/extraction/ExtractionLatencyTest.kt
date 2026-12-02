@@ -114,6 +114,22 @@ class ExtractionLatencyTest {
     }
 
     @Test
+    fun requestLimitReductionPreservesTheOriginalDeadlineAndCannotRefill() {
+        val clock = TestTimeSource()
+        val budget = PlayerRequestBudget(10, totalTime = 1.seconds, timeSource = clock)
+        clock += 900.milliseconds
+        budget.limitRemainingTo(1)
+        assertEquals(1, budget.remaining)
+        assertEquals(100.milliseconds, budget.timeLeft(1.seconds))
+        budget.consume()
+        budget.limitRemainingTo(1)
+        assertEquals(0, budget.remaining)
+        assertFailsWith<PlayerRequestBudgetExhaustedException> { budget.consume() }
+        clock += 100.milliseconds
+        assertNull(budget.timeLeftOrNull(1.seconds))
+    }
+
+    @Test
     fun optionalTimeBudgetReadsTheDeadlineOnce() {
         var now = 0L
         var advancing = false

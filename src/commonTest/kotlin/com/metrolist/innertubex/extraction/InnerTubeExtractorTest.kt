@@ -2652,6 +2652,55 @@ class InnerTubeExtractorTest {
         }
 
     @Test
+    fun replacementVideoKeepsAOneRequestLimitWithinTheSharedBudget() =
+        runBlocking {
+            val replacementClients = mutableListOf<String>()
+            val engine =
+                MockEngine { request ->
+                    val payload =
+                        if (request.url.encodedPath.endsWith("navigation/resolve_url")) {
+                            """{"endpoint":{"watchEndpoint":{"videoId":"1-Tw5KX2Pb4"}}}"""
+                        } else {
+                            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+                            val clientName =
+                                body["context"]!!
+                                    .jsonObject["client"]!!
+                                    .jsonObject["clientName"]!!
+                                    .jsonPrimitive.content
+                            if (body["videoId"]!!.jsonPrimitive.content == "1-Tw5KX2Pb4") {
+                                replacementClients += clientName
+                                if (clientName == YouTubeClient.IOS.clientName) DIRECT_RESPONSE else UNPLAYABLE_RESPONSE
+                            } else {
+                                UNPLAYABLE_RESPONSE
+                            }
+                        }
+                    respond(payload, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+            val client = HttpClient(engine)
+            val tube = InnerTube(client, retryDelay = {}).also { it.visitorData = "fixture-visitor" }
+            val fallback =
+                object : ClientFallbackStrategy {
+                    override fun resolveClients(hints: ContentHints) = listOf(YouTubeClient.VISIONOS, YouTubeClient.IOS)
+
+                    override fun selectClients(request: ClientSelectionRequest) =
+                        ClientSelectionResult(resolveClients(request.hints).map(::SelectedClient))
+                }
+            try {
+                val outcome =
+                    runCatching {
+                        makeExtractor(client, tube, CountingParser(), fallback, AudioOnlyCipherService)
+                            .extract("wxI-VHJFDdo", ContentHints(isExplicit = true, isKidsContent = false))
+                    }
+                assertEquals(listOf(YouTubeClient.VISIONOS.clientName), replacementClients)
+                assertTrue(outcome.exceptionOrNull() is StreamResolveException)
+            } finally {
+                tube.close()
+                client.close()
+                engine.close()
+            }
+        }
+
+    @Test
     fun replacementLookupStillCancelsWhenTheSessionChanges() =
         runBlocking {
             lateinit var tube: InnerTube
@@ -2887,6 +2936,63 @@ class InnerTubeExtractorTest {
                     tube.close()
                     client.close()
                 }
+            }
+        }
+
+    @Test
+    fun videoExpiringDuringAudioFallbackUsesTheRetainedReadyVideo() =
+        runBlocking {
+            var currentTime = Instant.fromEpochSeconds(1000)
+            var requests = 0
+            var cipherCalls = 0
+            val response =
+                """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[
+                {"itag":141,"signatureCipher":"best-audio","mimeType":"audio/mp4","bitrate":256000},
+                {"itag":140,"signatureCipher":"other-audio","mimeType":"audio/mp4","bitrate":128000,"contentLength":100},
+                {"itag":247,"signatureCipher":"best-video","mimeType":"video/webm","width":1920,"height":1080},
+                {"itag":136,"url":"https://r.googlevideo.com/videoplayback?expire=1100","mimeType":"video/mp4","width":1280,"height":720}]}}"""
+            val engine =
+                MockEngine {
+                    requests++
+                    respond(response, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+            val client = HttpClient(engine)
+            val tube = InnerTube(client, retryDelay = {}).also { it.visitorData = "fixture-visitor" }
+            val cipher =
+                object : ExtractionCipherService by AudioOnlyCipherService {
+                    override suspend fun processFormats(
+                        playerUrl: String,
+                        formats: List<PlayerResponse.StreamingData.Format>,
+                    ): List<PlayerResponse.StreamingData.Format> {
+                        cipherCalls++
+                        if (formats.any { it.itag == 140 }) currentTime = Instant.fromEpochSeconds(1002)
+                        return formats.map {
+                            when (it.itag) {
+                                141 -> it.copy(url = null)
+                                140 -> it.copy(url = "https://r.googlevideo.com/videoplayback?expire=1100")
+                                247 -> it.copy(url = "https://r.googlevideo.com/videoplayback?expire=1001")
+                                else -> it
+                            }
+                        }
+                    }
+                }
+            try {
+                val stream =
+                    makeExtractor(client, tube, CountingParser(), cipherService = cipher, now = { currentTime })
+                        .extract(
+                            "video",
+                            ContentHints(wantVideo = true, maxVideoHeight = 1080),
+                            audioQuality = AudioQuality.HIGH,
+                        )
+                assertEquals(140, stream?.itag)
+                assertEquals(136, stream?.videoItag)
+                assertEquals(Instant.fromEpochSeconds(1100), stream?.expiresAt)
+                assertEquals(1, requests)
+                assertEquals(2, cipherCalls)
+            } finally {
+                tube.close()
+                client.close()
+                engine.close()
             }
         }
 

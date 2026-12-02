@@ -297,6 +297,59 @@ class SabrAudioStreamTest {
         }
 
     @Test
+    fun tokenRetryAfterFinalSequenceReadsDelayedProtectionFailure() =
+        runBlocking {
+            val firstRequested = CompletableDeferred<Unit>()
+            val secondRequested = CompletableDeferred<Unit>()
+            val body = ByteChannel(autoFlush = true)
+            val token = byteArrayOf(4, 5)
+            var requests = 0
+            val writer =
+                launch {
+                    secondRequested.await()
+                    delay(250)
+                    body.writeFully(umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(3)))
+                    body.close()
+                }
+            val engine =
+                MockEngine { request ->
+                    if (++requests == 1) {
+                        firstRequested.complete(Unit)
+                        respond(
+                            initializationAndSegmentResponse(endSegmentNumber = 1) +
+                                finalSegmentResponse(includeEndOfTrack = false) +
+                                umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(3)),
+                            headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                        )
+                    } else {
+                        assertContentEquals(token, streamingToken((request.body as OutgoingContent.ByteArrayContent).bytes()))
+                        secondRequested.complete(Unit)
+                        respond(body, headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                    }
+                }
+            val client = HttpClient(engine)
+            try {
+                val failure =
+                    withTimeout(2_000) {
+                        assertFailsWith<SabrProtocolException> {
+                            SabrAudioStream(client, bootstrap().copy(durationMs = 2_000, contentLengthBytes = 10), tokenSupplier = {
+                                firstRequested.await()
+                                delay(25)
+                                token
+                            }).chunks().toList()
+                        }
+                    }
+                assertEquals(SabrFailureKind.ATTESTATION_REQUIRED, failure.kind)
+                assertEquals(2, requests)
+            } finally {
+                writer.cancelAndJoin()
+                body.cancel(null)
+                client.close()
+                engine.close()
+            }
+        }
+
+    @Test
     fun absentSupplierKeepsRequestBytesAndExistingTokensNeverMint() =
         runBlocking {
             val requests = mutableListOf<ByteArray>()
