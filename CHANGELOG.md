@@ -6,6 +6,11 @@ that `0.x` releases may contain breaking API changes.
 
 ## [Unreleased]
 
+### Added
+
+- `ContentHints.withStreamCapabilities(allowWebmVideo = false)` leaves WebM video formats out of video
+  selection for hosts such as AVPlayer that cannot play them, so a video request returns an MP4 format.
+
 ## [0.13.2] - 2026-11-27
 
 ### Fixed
