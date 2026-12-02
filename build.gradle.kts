@@ -66,6 +66,9 @@ kotlin {
         val jvmCommonMain = create("jvmCommonMain") { dependsOn(commonMain.get()) }
         androidMain.get().dependsOn(jvmCommonMain)
         getByName("desktopMain").dependsOn(jvmCommonMain)
+        val jvmCommonTest = create("jvmCommonTest") { dependsOn(commonTest.get()) }
+        getByName("androidHostTest").dependsOn(jvmCommonTest)
+        getByName("desktopTest").dependsOn(jvmCommonTest)
         getByName("desktopTest").dependencies {
             implementation(libs.junit4)
         }

@@ -16,6 +16,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+// Ktor delegates Darwin decoding to its engine; MockEngine only decompresses through the JVM plugin.
 class RestrictedHttpCompressionTest {
     @Test
     fun isolatedFetchNegotiatesGzipWithoutInheritingCredentials() =
