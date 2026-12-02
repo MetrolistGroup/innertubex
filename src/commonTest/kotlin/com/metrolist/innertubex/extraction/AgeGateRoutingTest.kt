@@ -105,7 +105,7 @@ class AgeGateRoutingTest {
         }
 
     @Test
-    fun accountGatesDoNotPenalizeHealth() =
+    fun accountAndContentGatesDoNotPenalizeHealth() =
         runBlocking {
             for (status in listOf(
                 "LOGIN_REQUIRED",
@@ -119,7 +119,7 @@ class AgeGateRoutingTest {
                 try {
                     PlayerClientDirector(InnerTube(client), FixedStrategy("WEB_REMIX"), UnavailableTokenProvider, health)
                         .fetchPlayerResponses("video", CONFIG, ContentHints())
-                    assertEquals(if (status == "UNPLAYABLE") listOf(ClientFailureKind.PLAYABILITY) else emptyList(), health.kinds)
+                    assertEquals(emptyList(), health.kinds)
                 } finally {
                     client.close()
                 }
@@ -127,7 +127,7 @@ class AgeGateRoutingTest {
         }
 
     @Test
-    fun laterPlayabilityAndRequestFailuresUseLearnedAgeScope() =
+    fun laterRequestFailuresUseLearnedAgeScopeWhileContentDenialsStayLocal() =
         runBlocking {
             for (transportFailure in listOf(false, true)) {
                 var requests = 0
@@ -150,10 +150,13 @@ class AgeGateRoutingTest {
                         health,
                     ).fetchPlayerResponses("video", CONFIG, ContentHints())
                     assertEquals(
-                        listOf(if (transportFailure) ClientFailureKind.PLAYER_REQUEST else ClientFailureKind.PLAYABILITY),
+                        if (transportFailure) listOf(ClientFailureKind.PLAYER_REQUEST) else emptyList(),
                         health.kinds,
                     )
-                    assertEquals(listOf(ClientHealthContent.AGE_RESTRICTED), health.scopes.map { it?.content })
+                    assertEquals(
+                        if (transportFailure) listOf(ClientHealthContent.AGE_RESTRICTED) else emptyList(),
+                        health.scopes.map { it?.content },
+                    )
                 } finally {
                     client.close()
                 }

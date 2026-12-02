@@ -287,6 +287,7 @@ class FallbackAuditTest {
                                 cipher { formats ->
                                     formats.map { if (it.url?.contains("n=source") == true) it.copy(url = null) else it }
                                 },
+                            now = { Instant.fromEpochSeconds(1000) },
                         ).extract("video", ContentHints(isExplicit = true, wantVideo = true, maxVideoHeight = 1080)),
                     )
                 assertEquals(720, stream.videoHeight)
@@ -642,7 +643,7 @@ class FallbackAuditTest {
                     useLoginCookies: Boolean,
                 ) = CONFIG
             },
-        clientDirector = PlayerClientDirector(tube, fallback, provider),
+        clientDirector = PlayerClientDirector(tube, fallback, provider, now = now),
         cipherService = cipher,
         innerTube = tube,
         now = now,

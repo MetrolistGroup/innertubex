@@ -8,6 +8,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -15,6 +16,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -333,38 +335,270 @@ class RemotePlayerConfigStoreTest {
         }
 
     @Test
-    fun lateLegacyFailurePreservesFreshSuccessfulTimestamp() =
+    fun concurrentLegacyTimestampMissesShareOneRequestIncludingNullResults() =
+        runBlocking {
+            for (successful in listOf(true, false)) {
+                val repository =
+                    repository().apply {
+                        sourceUrl = "https://raw.githubusercontent.com/MetrolistGroup/faraday/main/{playerHash}.json"
+                    }
+                val started = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val engine =
+                    MockEngine {
+                        started.complete(Unit)
+                        release.await()
+                        if (successful) {
+                            respondOk("""{"playerHash":"aaaaaaaa","sts":20613}""")
+                        } else {
+                            respond("", HttpStatusCode.InternalServerError)
+                        }
+                    }
+                val client = HttpClient(engine)
+                val store = RemotePlayerConfigStore(client, repository)
+                val calls = List(16) { async(start = CoroutineStart.UNDISPATCHED) { store.getSignatureTimestamp(PLAYER) } }
+                try {
+                    withTimeout(5_000) { started.await() }
+                    release.complete(Unit)
+                    val expected = if (successful) 20613 else null
+                    assertEquals(List(16) { expected }, withTimeout(5_000) { calls.awaitAll() })
+                    assertEquals(expected, store.getSignatureTimestamp(PLAYER))
+                    assertEquals(1, engine.requestHistory.size)
+                } finally {
+                    release.complete(Unit)
+                    calls.forEach { it.cancelAndJoin() }
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun cancelledLegacyTimestampOwnerLetsWaitersRetry() =
         runBlocking {
             val repository =
-                repository().apply {
-                    sourceUrl = "https://raw.githubusercontent.com/MetrolistGroup/faraday/main/{playerHash}.json"
-                }
+                repository().apply { sourceUrl = "https://raw.githubusercontent.com/MetrolistGroup/faraday/main/{playerHash}.json" }
             val started = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
             var requests = 0
             val engine =
                 MockEngine {
                     if (++requests == 1) {
                         started.complete(Unit)
-                        release.await()
-                        respond("", HttpStatusCode.InternalServerError)
-                    } else {
-                        respondOk("""{"playerHash":"aaaaaaaa","sts":20613}""")
+                        awaitCancellation()
                     }
+                    respondOk("""{"playerHash":"aaaaaaaa","sts":20613}""")
                 }
             val client = HttpClient(engine)
+            val store = RemotePlayerConfigStore(client, repository)
+            val owner = async { store.getSignatureTimestamp(PLAYER) }
+            var waiter: kotlinx.coroutines.Deferred<Int?>? = null
             try {
-                val store = RemotePlayerConfigStore(client, repository)
-                val first = async { store.getSignatureTimestamp(PLAYER) }
-                started.await()
-                assertEquals(20613, store.getSignatureTimestamp(PLAYER))
-                release.complete(Unit)
-                assertEquals(20613, first.await())
+                withTimeout(5_000) { started.await() }
+                val activeWaiter = async(start = CoroutineStart.UNDISPATCHED) { store.getSignatureTimestamp(PLAYER) }
+                waiter = activeWaiter
+                owner.cancelAndJoin()
+                assertEquals(20613, withTimeout(5_000) { activeWaiter.await() })
                 assertEquals(20613, store.getCachedSignatureTimestamp(PLAYER))
                 assertEquals(20613, store.getSignatureTimestamp(PLAYER))
                 assertEquals(2, requests)
             } finally {
+                owner.cancelAndJoin()
+                waiter?.cancelAndJoin()
+                client.close()
+            }
+        }
+
+    @Test
+    fun cancelledLegacyTimestampWaiterKeepsTheSharedRequest() =
+        runBlocking {
+            val repository =
+                repository().apply { sourceUrl = "https://raw.githubusercontent.com/MetrolistGroup/faraday/main/{playerHash}.json" }
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine {
+                    started.complete(Unit)
+                    release.await()
+                    respondOk("""{"playerHash":"aaaaaaaa","sts":20613}""")
+                }
+            val client = HttpClient(engine)
+            val store = RemotePlayerConfigStore(client, repository)
+            val owner = async { store.getSignatureTimestamp(PLAYER) }
+            try {
+                withTimeout(5_000) { started.await() }
+                val cancelled = launch(start = CoroutineStart.UNDISPATCHED) { store.getSignatureTimestamp(PLAYER) }
+                cancelled.cancelAndJoin()
+                val waiter = async(start = CoroutineStart.UNDISPATCHED) { store.getSignatureTimestamp(PLAYER) }
                 release.complete(Unit)
+                assertEquals(20613, withTimeout(5_000) { owner.await() })
+                assertEquals(20613, withTimeout(5_000) { waiter.await() })
+                assertEquals(1, engine.requestHistory.size)
+            } finally {
+                release.complete(Unit)
+                owner.cancelAndJoin()
+                client.close()
+            }
+        }
+
+    @Test
+    fun futureDatedTableIsRevalidated() =
+        runBlocking {
+            val repository =
+                repository().apply {
+                    cachedJson = TABLE
+                    cachedSourceUrl = sourceUrl
+                    cachedAtMs = 101L
+                }
+            val engine = MockEngine { respondOk(TABLE.replace("20613", "20614")) }
+            val client = HttpClient(engine)
+            try {
+                val store = RemotePlayerConfigStore(client, repository) { 100L }
+                store.refreshIfStale()
+                assertEquals(1, engine.requestHistory.size)
+                assertEquals(20614, store.getCachedSignatureTimestamp(PLAYER))
+                assertEquals(100L, repository.cachedAtMs)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun legacyTimestampCacheRejectsClockRollbackAndExpiresAtTtl() =
+        runBlocking {
+            var now = 100L
+            val repository =
+                repository().apply { sourceUrl = "https://raw.githubusercontent.com/MetrolistGroup/faraday/main/{playerHash}.json" }
+            var requests = 0
+            val engine = MockEngine { respondOk("""{"playerHash":"aaaaaaaa","sts":${20612 + ++requests}}""") }
+            val client = HttpClient(engine)
+            try {
+                val store = RemotePlayerConfigStore(client, repository) { now }
+                assertEquals(20613, store.getSignatureTimestamp(PLAYER))
+                now = 99L
+                assertNull(store.getCachedSignatureTimestamp(PLAYER))
+                assertEquals(20614, store.getSignatureTimestamp(PLAYER))
+                now += 6 * 60 * 60 * 1000L
+                assertNull(store.getCachedSignatureTimestamp(PLAYER))
+                assertEquals(20615, store.getSignatureTimestamp(PLAYER))
+                assertEquals(3, requests)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun failureRefreshCooldownsUseMonotonicTimeAcrossWallClockRollback() =
+        runBlocking {
+            for (streamRejection in listOf(false, true)) {
+                var wallTime = 1_000L
+                var elapsedTime = 0L
+                val engine = MockEngine { respondOk(TABLE) }
+                val client = HttpClient(engine)
+                try {
+                    val store = RemotePlayerConfigStore(client, repository(), { wallTime }, { elapsedTime })
+
+                    suspend fun refresh() = if (streamRejection) store.refreshAfterStreamRejection() else store.forceRefresh()
+                    assertTrue(refresh())
+                    wallTime = 100L
+                    elapsedTime = 5 * 60 * 1000L - 1
+                    assertFalse(refresh())
+                    assertEquals(1, engine.requestHistory.size)
+                    elapsedTime++
+                    assertFalse(refresh())
+                    assertEquals(2, engine.requestHistory.size)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun failedRefreshRetryUsesMonotonicTimeAcrossWallClockRollback() =
+        runBlocking {
+            var wallTime = 1_000L
+            var elapsedTime = 0L
+            val engine = MockEngine { respond("", HttpStatusCode.InternalServerError) }
+            val client = HttpClient(engine)
+            try {
+                val store = RemotePlayerConfigStore(client, repository(), { wallTime }, { elapsedTime })
+                store.refreshIfStale()
+                wallTime = 100L
+                elapsedTime = 59_999L
+                store.refreshIfStale()
+                assertEquals(1, engine.requestHistory.size)
+                elapsedTime++
+                store.refreshIfStale()
+                assertEquals(2, engine.requestHistory.size)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun backwardsInjectedCooldownClockResetsReservations() =
+        runBlocking {
+            for (streamRejection in listOf(false, true)) {
+                var now = 1_000L
+                val engine = MockEngine { respondOk(TABLE) }
+                val client = HttpClient(engine)
+                try {
+                    val store = RemotePlayerConfigStore(client, repository()) { now }
+
+                    suspend fun refresh() = if (streamRejection) store.refreshAfterStreamRejection() else store.forceRefresh()
+                    assertTrue(refresh())
+                    now--
+                    assertFalse(refresh())
+                    assertEquals(2, engine.requestHistory.size)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun emptyPersistedTableIsLoadedOnceAndSourceChangesStillReload() =
+        runBlocking {
+            val persisted =
+                repository().apply {
+                    cachedJson = """{"schemaVersion":1,"players":{}}"""
+                    cachedSourceUrl = sourceUrl
+                    cachedAtMs = 100L
+                }
+            var reads = 0
+            val repository =
+                object : PlayerConfigRepository by persisted {
+                    override var cachedJson: String
+                        get() {
+                            reads++
+                            return persisted.cachedJson
+                        }
+                        set(value) {
+                            persisted.cachedJson = value
+                        }
+                }
+            val engine = MockEngine { error("Fresh cached tables must not fetch") }
+            val client = HttpClient(engine)
+            try {
+                val store = RemotePlayerConfigStore(client, repository) { 100L }
+                repeat(30) {
+                    assertNull(store.getCachedSignatureTimestamp(PLAYER))
+                    assertNull(store.getConfig(PLAYER))
+                }
+                assertEquals(1, reads)
+                assertEquals(1L, store.configEpoch)
+                persisted.sourceUrl = "https://cdn.jsdelivr.net/gh/MetrolistGroup/faraday@main/player_configs.json"
+                persisted.cachedSourceUrl = persisted.sourceUrl
+                persisted.cachedJson = "{"
+                persisted.cachedEtag = "invalid"
+                assertNull(store.getCachedSignatureTimestamp(PLAYER))
+                assertEquals("", persisted.cachedJson)
+                assertEquals("", persisted.cachedEtag)
+                assertEquals(0L, persisted.cachedAtMs)
+                persisted.cachedJson = TABLE
+                assertEquals(20613, store.getCachedSignatureTimestamp(PLAYER))
+                assertEquals(3, reads)
+                assertEquals(2L, store.configEpoch)
+                assertTrue(engine.requestHistory.isEmpty())
+            } finally {
                 client.close()
             }
         }

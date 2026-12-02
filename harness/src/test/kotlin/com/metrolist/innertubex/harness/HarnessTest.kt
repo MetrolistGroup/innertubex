@@ -19,6 +19,16 @@ import io.ktor.http.contentType
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonPrimitive
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
@@ -164,6 +174,64 @@ class HarnessTest {
             }
             Unit
         }
+
+    @Test fun captureSkipsFailedPlayerBodiesAndSeparatesHeaderTiming() {
+        val body = """{"playabilityStatus":{"status":"OK"}}"""
+        for (status in listOf(200, 403, 503)) {
+            for (size in listOf(-1L, body.length.toLong())) {
+                var now = 0L
+                var reads = 0
+                val archive = Capture { now }
+                val client =
+                    OkHttpClient
+                        .Builder()
+                        .addInterceptor(archive)
+                        .addInterceptor { chain ->
+                            now += 10_000_000
+                            val source =
+                                object : ForwardingSource(Buffer().writeUtf8(body)) {
+                                    override fun read(
+                                        sink: Buffer,
+                                        byteCount: Long,
+                                    ): Long {
+                                        if (reads++ == 0) now += 250_000_000
+                                        return super.read(sink, byteCount)
+                                    }
+                                }.buffer()
+                            Response
+                                .Builder()
+                                .request(chain.request())
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(status)
+                                .message("fixture")
+                                .header("Content-Type", "application/json")
+                                .body(
+                                    object : ResponseBody() {
+                                        override fun contentType() = "application/json".toMediaType()
+
+                                        override fun contentLength() = size
+
+                                        override fun source() = source
+                                    },
+                                ).build()
+                        }.build()
+                try {
+                    val request = Request.Builder().url("https://capture.invalid/youtubei/v1/player").build()
+                    client.newCall(request).execute().use { response ->
+                        if (status == 200) assertTrue(reads > 0) else assertEquals(0, reads)
+                        val entry = archive.entries.single()
+                        assertEquals(JsonPrimitive(10L), entry["elapsedMs"])
+                        assertEquals(JsonPrimitive(if (status == 200) 250L else 0L), entry["responseCaptureMs"])
+                        if (status != 200) assertTrue(entry["response"].toString().contains("omitted"))
+                        assertEquals(body, response.body.string())
+                    }
+                } finally {
+                    client.dispatcher.executorService.shutdownNow()
+                    client.connectionPool.evictAll()
+                }
+            }
+        }
+    }
 
     @Test fun sabrInitIsNotAudio() {
         val progress = SabrProgress()

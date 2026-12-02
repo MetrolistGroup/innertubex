@@ -147,7 +147,7 @@ class InnerTubeSessionTest {
         }
 
     @Test
-    fun stalledVisitorProducerTimesOutAndAllowsFreshFlight() =
+    fun stalledVisitorProducerUsesFailureCooldownAndAllowsForcedRefresh() =
         runBlocking {
             var attempts = 0
             val innerTube =
@@ -163,7 +163,11 @@ class InnerTubeSessionTest {
                 )
             try {
                 withTimeout(20_000) {
-                    assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> { innerTube.fetchFreshVisitorData() }
+                    val session = innerTube.sessionSnapshot()
+                    assertNull(innerTube.fetchFreshVisitorData(session))
+                    assertEquals(2, attempts)
+                    assertNull(innerTube.fetchFreshVisitorData(session))
+                    assertEquals(2, attempts)
                     assertEquals("recovered", innerTube.fetchFreshVisitorData())
                 }
                 assertEquals(3, attempts)
@@ -867,6 +871,7 @@ class InnerTubeSessionTest {
                 MockEngine { request ->
                     assertNull(request.headers[HttpHeaders.Authorization])
                     assertEquals("test-agent", request.headers[HttpHeaders.UserAgent])
+                    assertEquals("identity", request.headers[HttpHeaders.AcceptEncoding])
                     respond("abc", headers = headersOf(HttpHeaders.ContentLength, "3"))
                 }
             val innerTube = InnerTube(HttpClient(engine))
@@ -877,6 +882,7 @@ class InnerTubeSessionTest {
                     mapOf(
                         HttpHeaders.Authorization to "Bearer secret",
                         HttpHeaders.UserAgent to "test-agent",
+                        HttpHeaders.AcceptEncoding to "gzip",
                     ),
                 )
 

@@ -45,6 +45,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 import kotlin.time.TimeSource
 
 internal class PlayerClientDirector(
@@ -56,6 +57,7 @@ internal class PlayerClientDirector(
     private val playerRequestTimeoutMs: Long = DEFAULT_PLAYER_REQUEST_TIMEOUT_MS,
     private val visitorDataFetchTimeoutMs: Long = DEFAULT_VISITOR_DATA_FETCH_TIMEOUT_MS,
     private val maxPlayerRequests: Int = DEFAULT_MAX_PLAYER_REQUESTS,
+    private val now: () -> Instant = Clock.System::now,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -326,9 +328,11 @@ internal class PlayerClientDirector(
 
                         // Success is left to the host: a playable response can still fail at the CDN,
                         // and recording it here would clear that failure's cooldown.
+                        // Content denials, including generic UNPLAYABLE, do not establish client-wide failure.
                         attempt == null && !attemptResult.tokenUnavailable && !attemptResult.budgetExhausted &&
                             !attemptResult.failure?.status.isAccountGateStatus() &&
                             attemptResult.failure?.status != "ERROR" &&
+                            attemptResult.failure?.status != "UNPLAYABLE" &&
                             attemptResult.failure?.status != "VIDEO_UNAVAILABLE" &&
                             attemptResult.failure?.status != "LIVE_STREAM_OFFLINE" -> {
                             if (effectiveRequestBudget.firstHealthReport(manifestId, "playability")) {
@@ -389,7 +393,8 @@ internal class PlayerClientDirector(
                         clientId = client.clientId.toIntOrNull() ?: 0,
                         clientVersion = client.clientVersion,
                         useSabr = client.useSabr,
-                        visitorData = requestSession.visitorData,
+                        visitorData = attempt.receipt.visitorData,
+                        responseReceivedAtEpochSeconds = attempt.receipt.receivedAtEpochSeconds,
                     )
                 if (result.profileId in excludedClients) {
                     logger.d(
@@ -614,6 +619,8 @@ internal class PlayerClientDirector(
                     clientId = manifest.client.clientId.toIntOrNull() ?: 0,
                     clientVersion = manifest.client.clientVersion,
                     bearerAuthenticated = true,
+                    visitorData = attempt.receipt.visitorData,
+                    responseReceivedAtEpochSeconds = attempt.receipt.receivedAtEpochSeconds,
                 ),
             ),
             failures,
@@ -630,7 +637,7 @@ internal class PlayerClientDirector(
         requestBudget: PlayerRequestBudget,
         credential: TvBearerCredential,
     ): ClientAttemptResult {
-        val response =
+        val receipt =
             requestPlayer(
                 client = client,
                 videoId = videoId,
@@ -641,12 +648,12 @@ internal class PlayerClientDirector(
                 requestBudget = requestBudget,
                 bearerToken = credential.bearerValue(),
             ) ?: return ClientAttemptResult(null, null)
-        return if (isPlayable(response, client)) {
-            ClientAttemptResult(ClientAttempt(response, usedPoToken = false), null)
+        return if (isPlayable(receipt.response, client)) {
+            ClientAttemptResult(ClientAttempt(receipt, usedPoToken = false), null)
         } else {
             ClientAttemptResult(
                 attempt = null,
-                failure = response.playabilityStatus.toFailure(),
+                failure = receipt.response.playabilityStatus.toFailure(),
             )
         }
     }
@@ -762,7 +769,7 @@ internal class PlayerClientDirector(
     ): ClientAttemptResult {
         val client = selectedClient.client
         // Fast path: try once without PO token first.
-        val initialResponse =
+        val initialReceipt =
             requestPlayer(
                 client,
                 videoId,
@@ -773,6 +780,7 @@ internal class PlayerClientDirector(
                 requestBudget = requestBudget,
             )
                 ?: return ClientAttemptResult(null, null)
+        val initialResponse = initialReceipt.response
         val initialPlayable = isPlayable(initialResponse, client)
         val initialFailure = initialResponse.playabilityStatus.toFailure()
         if (initialPlayable) {
@@ -786,7 +794,7 @@ internal class PlayerClientDirector(
                             playerConfig = playerConfig,
                             requestSession = requestSession,
                             fallbackFailure = null,
-                            existingPlayableResponse = initialResponse,
+                            existingPlayableResponse = initialReceipt,
                             requestBudget = requestBudget,
                             prefetchedPoToken = prefetchedPoToken,
                         )
@@ -795,7 +803,7 @@ internal class PlayerClientDirector(
                 if (tokenPlan.canMint && allowUntokenizedWebPoClient) {
                     logger.d(TAG, "untokenized response accepted", details = mapOf("client" to client.clientName))
                 }
-                return ClientAttemptResult(ClientAttempt(initialResponse, usedPoToken = false), null)
+                return ClientAttemptResult(ClientAttempt(initialReceipt, usedPoToken = false), null)
             }
             logger.d(TAG, "token required for playback stability", details = mapOf("client" to client.clientName))
         }
@@ -833,7 +841,7 @@ internal class PlayerClientDirector(
             playerConfig = playerConfig,
             requestSession = requestSession,
             fallbackFailure = initialFailure.takeUnless { initialPlayable },
-            existingPlayableResponse = initialResponse.takeIf { initialPlayable },
+            existingPlayableResponse = initialReceipt.takeIf { initialPlayable },
             requestBudget = requestBudget,
             prefetchedPoToken = prefetchedPoToken,
         )
@@ -846,7 +854,7 @@ internal class PlayerClientDirector(
         playerConfig: PlayerConfig,
         requestSession: InnerTube.SessionSnapshot,
         fallbackFailure: PlayabilityFailure?,
-        existingPlayableResponse: PlayerResponse?,
+        existingPlayableResponse: PlayerResponseReceipt?,
         requestBudget: PlayerRequestBudget,
         prefetchedPoToken: PoTokenPrefetch?,
     ): ClientAttemptResult {
@@ -933,11 +941,13 @@ internal class PlayerClientDirector(
             return ClientAttemptResult(null, fallbackFailure, tokenUnavailable = true)
         }
 
-        if (existingPlayableResponse != null && playerRequestPoToken.isNullOrBlank()) {
+        if (existingPlayableResponse != null && playerRequestPoToken.isNullOrBlank() &&
+            existingPlayableResponse.visitorData == tokenRequestSession.visitorData
+        ) {
             return ClientAttemptResult(
                 attempt =
                     ClientAttempt(
-                        response = existingPlayableResponse,
+                        receipt = existingPlayableResponse,
                         usedPoToken = true,
                         streamingDataPoToken = streamingDataPoToken,
                     ),
@@ -945,7 +955,7 @@ internal class PlayerClientDirector(
             )
         }
 
-        val tokenizedResponse =
+        val tokenizedReceipt =
             requestPlayer(
                 client,
                 videoId,
@@ -956,10 +966,11 @@ internal class PlayerClientDirector(
                 requestBudget = requestBudget,
             )
                 ?: return ClientAttemptResult(null, fallbackFailure)
+        val tokenizedResponse = tokenizedReceipt.response
         return if (isPlayable(tokenizedResponse, client)) {
             ClientAttemptResult(
                 ClientAttempt(
-                    response = tokenizedResponse,
+                    receipt = tokenizedReceipt,
                     usedPoToken = !playerRequestPoToken.isNullOrBlank() || !streamingDataPoToken.isNullOrBlank(),
                     streamingDataPoToken = streamingDataPoToken,
                 ),
@@ -983,7 +994,7 @@ internal class PlayerClientDirector(
         encryptedHostFlags: String?,
         requestBudget: PlayerRequestBudget,
         bearerToken: String? = null,
-    ): PlayerResponse? {
+    ): PlayerResponseReceipt? {
         // Bearer requests are never remembered so the credential cannot outlive its single use.
         val key =
             if (bearerToken == null) {
@@ -1004,7 +1015,7 @@ internal class PlayerClientDirector(
         }
         requestBudget.consume()
         val timeout = requestBudget.timeLeft(playerRequestTimeoutMs.milliseconds)
-        val response =
+        val receipt =
             try {
                 withTimeout(timeout) {
                     requestPlayerWithoutTimeout(
@@ -1023,11 +1034,12 @@ internal class PlayerClientDirector(
                 if (timeout < playerRequestTimeoutMs.milliseconds) throw PlayerRequestBudgetExhaustedException()
                 throw PlayerRequestTimeoutException(client.clientName, playerRequestTimeoutMs, error)
             }
-        if (isConfirmedAgeGate(response?.playabilityStatus?.status, response?.playabilityStatus?.desktopLegacyAgeGateReason)) {
+        val status = receipt?.response?.playabilityStatus
+        if (isConfirmedAgeGate(status?.status, status?.desktopLegacyAgeGateReason)) {
             requestBudget.ageRestricted = true
         }
-        key?.let { requestBudget.remember(it, response) }
-        return response
+        key?.let { requestBudget.remember(it, receipt) }
+        return receipt
     }
 
     private suspend fun requestPlayerWithoutTimeout(
@@ -1038,7 +1050,7 @@ internal class PlayerClientDirector(
         requestSession: InnerTube.SessionSnapshot,
         encryptedHostFlags: String?,
         bearerToken: String? = null,
-    ): PlayerResponse? {
+    ): PlayerResponseReceipt? {
         val startTime = Clock.System.now().toEpochMilliseconds()
         val payload =
             if (bearerToken != null) {
@@ -1061,9 +1073,12 @@ internal class PlayerClientDirector(
                     maxBytes = MAX_PLAYER_RESPONSE_BYTES,
                 )
             }
-        return withContext(Dispatchers.Default) {
-            parsePlayerResponse(payload, videoId, client, startTime)
-        }
+        val receivedAtEpochSeconds = now().epochSeconds
+        val response =
+            withContext(Dispatchers.Default) {
+                parsePlayerResponse(payload, videoId, client, startTime)
+            } ?: return null
+        return PlayerResponseReceipt(response, requestSession.visitorData, receivedAtEpochSeconds)
     }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -1355,10 +1370,13 @@ internal class PlayerClientDirector(
     }
 
     private data class ClientAttempt(
-        val response: PlayerResponse,
+        val receipt: PlayerResponseReceipt,
         val usedPoToken: Boolean,
         val streamingDataPoToken: String? = null,
-    )
+    ) {
+        val response: PlayerResponse
+            get() = receipt.response
+    }
 
     private data class ClientAttemptResult(
         val attempt: ClientAttempt?,
@@ -1436,6 +1454,15 @@ internal data class PlayerRequestKey(
     override fun toString(): String = "PlayerRequestKey(client=${client.clientName})"
 }
 
+/** Metadata from the request that produced this response, retained across extraction passes. */
+internal data class PlayerResponseReceipt(
+    val response: PlayerResponse,
+    val visitorData: String?,
+    val receivedAtEpochSeconds: Long,
+) {
+    override fun toString(): String = "PlayerResponseReceipt(receivedAtEpochSeconds=$receivedAtEpochSeconds)"
+}
+
 /**
  * Per-extraction player-request budget. It also remembers each response, so the config-free, cached-config,
  * fresh-config and cookie passes of one extraction never resend an identical request.
@@ -1506,7 +1533,7 @@ internal class PlayerRequestBudget(
 
     fun withKnownAge(hints: ContentHints): ContentHints = if (ageRestricted) hints.copy(isAgeRestricted = true) else hints
 
-    private val responses = mutableMapOf<PlayerRequestKey, PlayerResponse?>()
+    private val responses = mutableMapOf<PlayerRequestKey, PlayerResponseReceipt?>()
     private val healthReports = mutableSetOf<Pair<String, String>>()
     private val unavailableTokens = mutableSetOf<PoTokenRequestKey>()
     private val mintedTokens = mutableMapOf<PoTokenRequestKey, PoTokenResult>()
@@ -1532,17 +1559,24 @@ internal class PlayerRequestBudget(
 
     fun hasResponse(key: PlayerRequestKey): Boolean = key in responses
 
-    fun response(key: PlayerRequestKey): PlayerResponse? = responses[key]
+    fun response(key: PlayerRequestKey): PlayerResponseReceipt? = responses[key]
 
     fun remember(
         key: PlayerRequestKey,
-        response: PlayerResponse?,
+        response: PlayerResponseReceipt?,
     ) {
         responses[key] = response
     }
 
     fun terminalFailureReason(): StreamResolveException.Reason? {
-        val reasons = responses.values.map { it?.playabilityStatus?.toFailure()?.terminalReason() }
+        val reasons =
+            responses.values.map {
+                it
+                    ?.response
+                    ?.playabilityStatus
+                    ?.toFailure()
+                    ?.terminalReason()
+            }
         return reasons.firstOrNull()?.takeIf { reason -> reasons.all { it == reason } }
     }
 
@@ -1556,6 +1590,14 @@ internal class PlayerRequestBudget(
     /** Requests still allowed; zero once the extraction's time is spent, so later passes stop early. */
     val remaining: Int
         get() = if ((-deadline.elapsedNow()).isPositive()) remainingCount.load() else 0
+
+    fun limitRemainingTo(limit: Int) {
+        require(limit >= 0) { "Player request limit must not be negative" }
+        while (true) {
+            val current = remainingCount.load()
+            if (current <= limit || remainingCount.compareAndSet(current, limit)) return
+        }
+    }
 
     fun consume() {
         timeLeft(Duration.INFINITE)

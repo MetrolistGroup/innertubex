@@ -19,23 +19,54 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.measureTime
 
 class YtConfigParserTest {
     @Test
-    fun loosePlayerUrlScanHasMeasuredBoundedCost() {
+    fun loosePlayerUrlScanHandlesRepeatedCandidatesWithoutSuffixes() {
         val parser = parser()
-        val page = "/s/player/" + "/".repeat(8_192)
-        val legacy = Regex("""(?<![A-Za-z0-9:/])(/s/player/[^"'\\]+/[^"'\\]*\.js[^"'\\]*)""")
-        val legacyTime = List(3) { measureTime { assertNull(legacy.find(page)) } }.sorted()[1]
-        val currentTime = List(3) { measureTime { assertNull(parser.extractPlayerUrl(page)) } }.sorted()[1]
-        println("Loose player URL scan, 8192 slashes: legacy=$legacyTime current=$currentTime")
-        assertTrue(currentTime < legacyTime / 4, "Malformed player paths must avoid overlapping repetitions")
+        for (count in listOf(1024, 4096)) {
+            assertNull(parser.extractPlayerUrl("/s/player/abc/ ".repeat(count)))
+            assertNull(parser.extractPlayerUrl("'/s/player/abc/' ".repeat(count)))
+            assertEquals(
+                "https://www.youtube.com/s/player/abc/base.js",
+                parser.extractPlayerUrl("/s/player/! ".repeat(count) + "/s/player/abc/base.js"),
+            )
+        }
+        assertNull(parser.extractPlayerUrl("/s/player/" + "/".repeat(8_192)))
         assertEquals(
             "https://www.youtube.com/s/player/abc/player_ias.vflset/en_US/base.js",
             parser.extractPlayerUrl(" /s/player/abc/player_ias.vflset/en_US/base.js"),
         )
     }
+
+    @Test
+    fun keyedPlayerUrlPrecedenceSurvivesLooseCandidates() {
+        val parser = parser()
+        assertEquals(
+            "https://www.youtube.com/s/player/preferred/base.js",
+            parser.extractPlayerUrl(
+                """ /s/player/loose/base.js "jsUrl":"/s/player/alternate/base.js","PLAYER_JS_URL":"/s/player/preferred/base.js" """,
+            ),
+        )
+        assertNull(parser.extractPlayerUrl("'/s/player/abc/' ".repeat(1024) + "ignored.js"))
+    }
+
+    @Test
+    fun configAliasesKeepEarliestValidValueAfterRepeatedInvalidKeys() =
+        runBlocking {
+            val html =
+                """{"jsUrl":"/s/player/abc123/base.js","STS":20668,"INNERTUBE_CLIENT_VERSION":"2.0",""" +
+                    "\"VISITOR_DATA\":null,".repeat(4096) +
+                    """"visitorData":"first","VISITOR_DATA":"later"}"""
+            val client = HttpClient(MockEngine { respond(html) })
+            val innerTube = InnerTube(client)
+            try {
+                assertEquals("first", YtConfigParserImpl(client, innerTube).fetchConfig("video").visitorData)
+            } finally {
+                innerTube.close()
+                client.close()
+            }
+        }
 
     @Test
     fun decodesEscapedConfigStrings() =

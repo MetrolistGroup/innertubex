@@ -7,6 +7,8 @@ internal class SabrUmpProcessor(
     private val maxCollectedSegmentSize: Int = DEFAULT_MAX_COLLECTED_SEGMENT_SIZE,
     private val maxPendingMediaBytes: Int = DEFAULT_MAX_PENDING_MEDIA_BYTES,
     private val maxResponseBytes: Long = DEFAULT_MAX_RESPONSE_BYTES,
+    private val shouldDiscardMedia: (SabrMediaHeader) -> Boolean = { false },
+    private val maxResponseMediaBytes: Long = Long.MAX_VALUE,
 ) {
     private val reader =
         UmpReader(maxPartSize) { type ->
@@ -22,6 +24,7 @@ internal class SabrUmpProcessor(
 
     private var pendingMediaBytes = 0L
     private var responseBytes = 0L
+    private var responseMediaBytes = 0L
     private var responseHeaderCount = 0
     private var terminalProtection = false
     private var activeMediaSegment: PendingSegment? = null
@@ -32,6 +35,7 @@ internal class SabrUmpProcessor(
         pendingSegments.clear()
         pendingMediaBytes = 0L
         responseBytes = 0L
+        responseMediaBytes = 0L
         responseHeaderCount = 0
         terminalProtection = false
         activeMediaSegment = null
@@ -123,16 +127,16 @@ internal class SabrUmpProcessor(
                 if (pendingSegments.containsKey(header.headerId)) {
                     throw SabrProtocolException("Duplicate SABR media header ID ${header.headerId}")
                 }
-                val collect = shouldCollectMedia(header)
-                if (collect && header.compressionAlgorithm != COMPRESSION_NONE) {
+                val selected = shouldCollectMedia(header)
+                if (selected && header.compressionAlgorithm != COMPRESSION_NONE) {
                     throw SabrProtocolException(
                         "Unsupported compression ${header.compressionAlgorithm} for SABR media segment",
                     )
                 }
-                if (collect && header.contentLength > maxCollectedSegmentSize) {
+                if (selected && header.contentLength > maxCollectedSegmentSize) {
                     throw SabrProtocolException("SABR segment is too large: ${header.contentLength} bytes")
                 }
-                pendingSegments[header.headerId] = PendingSegment(header, collect)
+                pendingSegments[header.headerId] = PendingSegment(header, selected, selected && !shouldDiscardMedia(header))
                 SabrEvent.MediaHeader(header)
             }
 
@@ -203,10 +207,10 @@ internal class SabrUmpProcessor(
         if (segment.header.contentLength > 0 && segment.byteCount > segment.header.contentLength) {
             throw SabrProtocolException("SABR segment ${segment.header.sequenceNumber} exceeded its content length")
         }
-        if (!segment.collect) return
-        if (segment.byteCount > maxCollectedSegmentSize) {
+        if (segment.selected && segment.byteCount > maxCollectedSegmentSize) {
             throw SabrProtocolException("SABR segment is too large: ${segment.byteCount} bytes")
         }
+        if (!segment.collect) return
         var bytes = segment.bytes
         if (bytes == null || bytes.size < segment.byteCount) {
             val capacity =
@@ -257,8 +261,13 @@ internal class SabrUmpProcessor(
                     "expected ${pending.header.contentLength}",
             )
         }
-        if (!pending.collect) return null
+        if (!pending.selected) return null
         if (pending.byteCount == 0L) throw SabrProtocolException("Empty selected SABR media segment")
+        if (responseMediaBytes > maxResponseMediaBytes - pending.byteCount) {
+            throw SabrProtocolException("SABR response media exceeded the memory limit")
+        }
+        responseMediaBytes += pending.byteCount
+        if (!pending.collect) return null
         val buffer = checkNotNull(pending.bytes)
         val size = pending.byteCount.toInt()
         val bytes =
@@ -274,6 +283,7 @@ internal class SabrUmpProcessor(
 
     private data class PendingSegment(
         val header: SabrMediaHeader,
+        val selected: Boolean,
         val collect: Boolean,
         var bytes: ByteArray? = null,
         var byteCount: Long = 0,

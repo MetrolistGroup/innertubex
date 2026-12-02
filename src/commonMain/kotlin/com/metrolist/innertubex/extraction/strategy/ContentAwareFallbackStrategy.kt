@@ -37,7 +37,8 @@ class ContentAwareFallbackStrategy(
         visitorDataAvailable: Boolean = false,
     ): ClientSelectionResult {
         val rejected = mutableListOf<RejectedClient>()
-        request.hints.playbackClientOverrideId?.let(catalog::find)?.let { option ->
+        request.hints.playbackClientOverrideId?.let { overrideId ->
+            val option = catalog.find(overrideId) ?: return ClientSelectionResult(emptyList())
             val rejectionReasons = hardRejectionReasons(option.manifest, request, checkContentSupport = false)
             if (
                 !option.isExcluded(
@@ -58,11 +59,16 @@ class ContentAwareFallbackStrategy(
                         ),
                 )
             }
-            rejected +=
-                RejectedClient(
-                    option.manifest,
-                    rejectionReasons.ifEmpty { listOf("manual override recently failed") },
-                )
+            return ClientSelectionResult(
+                candidates = emptyList(),
+                rejected =
+                    listOf(
+                        RejectedClient(
+                            option.manifest,
+                            rejectionReasons.ifEmpty { listOf("manual override recently failed") },
+                        ),
+                    ),
+            )
         }
 
         val candidates = mutableListOf<SelectedClient>()

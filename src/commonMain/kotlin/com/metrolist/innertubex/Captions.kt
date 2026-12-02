@@ -62,8 +62,10 @@ private fun parseTranscriptCues(body: String): List<TranscriptCue> {
                     ?.takeIf { it.isNotBlank() && it.length <= MAX_TRANSCRIPT_CUE_TEXT_LENGTH }
                     ?: continue
             val startMs = cue.startOffsetMs ?: continue
+            val durationMs = cue.durationMs ?: 0L
+            if (startMs < 0 || durationMs < 0 || startMs > Long.MAX_VALUE - durationMs) continue
             require(cues.size < MAX_TRANSCRIPT_CUES) { "Transcript cue count exceeded the supported limit" }
-            cues += TranscriptCue(text = text, startMs = startMs, durationMs = cue.durationMs ?: 0L)
+            cues += TranscriptCue(text = text, startMs = startMs, durationMs = durationMs)
         }
     }
     return cues

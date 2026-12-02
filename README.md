@@ -67,12 +67,15 @@ dependencies {
 ## Minimal Usage
 
 ```kotlin
-val client = InnerTube(
-    httpClient = HttpClient(OkHttp),
-)
+val httpClient = HttpClient(OkHttp)
+val client = InnerTube(httpClient = httpClient)
 
-val response = client.search(YouTubeClient.WEB, query = "query").body<SearchResponse>()
-client.close()
+try {
+    val response = client.search(YouTubeClient.WEB, query = "query").body<SearchResponse>()
+} finally {
+    client.close()
+    httpClient.close()
+}
 ```
 
 The caller owns the supplied `HttpClient`. `InnerTube.close()` cancels only

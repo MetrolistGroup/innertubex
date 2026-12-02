@@ -51,6 +51,9 @@ kotlin {
             api(libs.ktor.client.core)
             api(libs.kotlinx.serialization.json)
             api(libs.kotlinx.coroutines.core)
+            implementation(libs.ktor.client.content.negotiation)
+            implementation(libs.ktor.client.encoding)
+            implementation(libs.ktor.serialization.kotlinx.json)
             implementation("com.github.MetrolistGroup.quackjs:quackjs:0.1.4")
         }
         commonTest.dependencies {
@@ -63,6 +66,9 @@ kotlin {
         val jvmCommonMain = create("jvmCommonMain") { dependsOn(commonMain.get()) }
         androidMain.get().dependsOn(jvmCommonMain)
         getByName("desktopMain").dependsOn(jvmCommonMain)
+        val jvmCommonTest = create("jvmCommonTest") { dependsOn(commonTest.get()) }
+        getByName("androidHostTest").dependsOn(jvmCommonTest)
+        getByName("desktopTest").dependsOn(jvmCommonTest)
         getByName("desktopTest").dependencies {
             implementation(libs.junit4)
         }

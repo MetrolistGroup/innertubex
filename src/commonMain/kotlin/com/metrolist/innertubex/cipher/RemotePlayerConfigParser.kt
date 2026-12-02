@@ -7,6 +7,9 @@ import kotlinx.serialization.json.jsonArray
 
 internal object RemotePlayerConfigParser {
     const val SUPPORTED_SCHEMA_VERSION = 1
+    private const val MAX_CONFIG_BYTES = 4 * 1024 * 1024
+    private const val MAX_CONFIG_DEPTH = 16
+    private const val MAX_CONFIG_TOKENS = 16 * 1024
 
     private val SIG_RE = Regex($$"""^[A-Za-z0-9$_]{1,8}\(\d+,\d+,INPUT\)$""")
     private val NCLASS_RE = Regex($$"""^[A-Za-z0-9$_]{1,8}$""")
@@ -36,6 +39,7 @@ internal object RemotePlayerConfigParser {
     }
 
     fun parse(jsonText: String): ParseResult {
+        if (!withinJsonLimits(jsonText)) return ParseResult.Failure("config JSON exceeded supported limits")
         val root =
             try {
                 Json.parseToJsonElement(jsonText) as? JsonObject
@@ -100,6 +104,7 @@ internal object RemotePlayerConfigParser {
         jsonText: String,
         expectedPlayerHash: String,
     ): Int? {
+        if (!withinJsonLimits(jsonText)) return null
         val root = runCatching { Json.parseToJsonElement(jsonText) as? JsonObject }.getOrNull() ?: return null
         val playerHash = (root["playerHash"] as? JsonPrimitive)?.content
         if (playerHash != null && playerHash != expectedPlayerHash) return null
@@ -108,6 +113,67 @@ internal object RemotePlayerConfigParser {
             ?: root.positiveInt("sts")
             ?: player?.positiveInt("signatureTimestamp")
             ?: player?.positiveInt("sts")
+    }
+
+    // Count keys and ignored values too, before the JSON decoder allocates their tree.
+    private fun withinJsonLimits(text: String): Boolean {
+        if (text.length > MAX_CONFIG_BYTES) return false
+        var bytes = 0
+        var depth = 0
+        var tokens = 0
+        var inString = false
+        var escaped = false
+        var inPrimitive = false
+        for (index in text.indices) {
+            val char = text[index]
+            bytes +=
+                when {
+                    char.code < 0x80 -> 1
+                    char.code < 0x800 -> 2
+                    char.isHighSurrogate() && text.getOrNull(index + 1)?.isLowSurrogate() == true -> 2
+                    char.isLowSurrogate() && text.getOrNull(index - 1)?.isHighSurrogate() == true -> 2
+                    else -> 3
+                }
+            if (bytes > MAX_CONFIG_BYTES) return false
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    char == '\\' -> escaped = true
+                    char == '"' -> inString = false
+                }
+                continue
+            }
+            when (char) {
+                '"' -> {
+                    tokens++
+                    inString = true
+                    inPrimitive = false
+                }
+
+                '{', '[' -> {
+                    tokens++
+                    depth++
+                    inPrimitive = false
+                    if (depth > MAX_CONFIG_DEPTH) return false
+                }
+
+                '}', ']' -> {
+                    depth--
+                    inPrimitive = false
+                }
+
+                ',', ':', ' ', '\t', '\r', '\n' -> {
+                    inPrimitive = false
+                }
+
+                else -> {
+                    if (!inPrimitive) tokens++
+                    inPrimitive = true
+                }
+            }
+            if (tokens > MAX_CONFIG_TOKENS) return false
+        }
+        return true
     }
 
     private fun JsonObject.positiveInt(name: String): Int? = (get(name) as? JsonPrimitive)?.content?.toIntOrNull()?.takeIf { it > 0 }

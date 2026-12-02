@@ -3,9 +3,58 @@ package com.metrolist.innertubex.cipher
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class RemotePlayerConfigParserTest {
+    @Test
+    fun rejectsExcessiveDepthBeforeNormalAndLegacyParsing() {
+        val nested = "[".repeat(16) + "0" + "]".repeat(16)
+        assertIs<RemotePlayerConfigParser.ParseResult.Failure>(
+            RemotePlayerConfigParser.parse("""{"schemaVersion":1,"players":{},"ignored":$nested}"""),
+        )
+        assertNull(
+            RemotePlayerConfigParser.parseLegacySignatureTimestamp("""{"sts":20613,"ignored":$nested}""", "16ee6936"),
+        )
+    }
+
+    @Test
+    fun countsIgnoredArrayValuesAndObjectKeysBeforeParsing() {
+        val array = List(16 * 1024) { "0" }.joinToString(",", "[", "]")
+        val obj = List(8192) { "\"key$it\":0" }.joinToString(",", "{", "}")
+        for (ignored in listOf(array, obj)) {
+            assertIs<RemotePlayerConfigParser.ParseResult.Failure>(
+                RemotePlayerConfigParser.parse("""{"schemaVersion":1,"players":{},"ignored":$ignored}"""),
+            )
+            assertNull(
+                RemotePlayerConfigParser.parseLegacySignatureTimestamp("""{"sts":20613,"ignored":$ignored}""", "16ee6936"),
+            )
+        }
+    }
+
+    @Test
+    fun boundsUtf8BytesForBothParserEntrypoints() {
+        val ignored = "\u20ac".repeat(4 * 1024 * 1024 / 3)
+        assertIs<RemotePlayerConfigParser.ParseResult.Failure>(
+            RemotePlayerConfigParser.parse("""{"schemaVersion":1,"players":{},"ignored":"$ignored"}"""),
+        )
+        assertNull(
+            RemotePlayerConfigParser.parseLegacySignatureTimestamp("""{"sts":20613,"ignored":"$ignored"}""", "16ee6936"),
+        )
+    }
+
+    @Test
+    fun acceptsBoundedIgnoredStructuresAndEscapedStringContents() {
+        val ignored = """{"array":[true,null,0,{"string":"[{\\\"}]}\ud83d\ude00"}]}"""
+        assertIs<RemotePlayerConfigParser.ParseResult.Success>(
+            RemotePlayerConfigParser.parse("""{"schemaVersion":1,"players":{},"ignored":$ignored}"""),
+        )
+        assertEquals(
+            20613,
+            RemotePlayerConfigParser.parseLegacySignatureTimestamp("""{"sts":20613,"ignored":$ignored}""", "16ee6936"),
+        )
+    }
+
     @Test
     fun parsesZemerEntryAndAlias() {
         val result =

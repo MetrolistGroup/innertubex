@@ -135,6 +135,24 @@ class PlaybackTest {
             Unit
         }
 
+    @Test fun pcmDeadlinesDoNotAccumulateObserverWorkOrWakeupJitter() {
+        val start = 1_000_000_000L
+        val first = pcmDeadlineNanos(start, start, 1600, underrun = true)
+        assertEquals(start + 100_000_000, first)
+        val second = pcmDeadlineNanos(first, first + 5_000_000, 1600, underrun = false)
+        assertEquals(start + 200_000_000, second)
+        val third = pcmDeadlineNanos(second, second + 150_000_000, 1600, underrun = false)
+        assertEquals(start + 300_000_000, third)
+        assertEquals(third + 62_500, pcmDeadlineNanos(third, third, 1, underrun = false))
+    }
+
+    @Test fun pcmDeadlinesRestartAfterMissingDecodedAudio() {
+        val previous = 1_100_000_000L
+        val resumed = 1_450_000_000L
+        assertEquals(resumed + 100_000_000, pcmDeadlineNanos(previous, resumed, 1600, underrun = true))
+        assertEquals(previous + 100_000_000, pcmDeadlineNanos(previous, previous - 5_000_000, 1600, underrun = true))
+    }
+
     @Test fun defaultTimeline() {
         val plan = PlaybackPlan()
         assertEquals(70_000, plan.initialMs)

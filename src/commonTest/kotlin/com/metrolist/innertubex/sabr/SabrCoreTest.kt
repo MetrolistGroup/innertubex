@@ -653,6 +653,78 @@ class SabrCoreTest {
     }
 
     @Test
+    fun processorDiscardsSelectedPayloadWithoutAllocatingMediaBuffers() {
+        val processor =
+            SabrUmpProcessor(
+                shouldDiscardMedia = { true },
+                maxCollectedSegmentSize = 8_192,
+                maxPendingMediaBytes = 1,
+                maxResponseMediaBytes = 8_192,
+            )
+        val response =
+            umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 8_192)) +
+                umpPart(UmpPartType.MEDIA, byteArrayOf(1) + ByteArray(8_192)) +
+                umpPart(UmpPartType.MEDIA_END, byteArrayOf(1)) +
+                umpPart(UmpPartType.END_OF_TRACK, byteArrayOf())
+        val events = mutableListOf<SabrEvent>()
+        for (chunk in response.asList().chunked(101)) {
+            events += processor.feed(chunk.toByteArray())
+            assertEquals(0, processor.retainedMediaBufferCount)
+        }
+        processor.finish()
+        assertEquals(1, events.filterIsInstance<SabrEvent.MediaHeader>().size)
+        assertTrue(events.none { it is SabrEvent.Segment })
+        assertEquals(SabrEvent.EndOfTrack, events.last())
+    }
+
+    @Test
+    fun processorRejectsInvalidDiscardedSelectedHeaders() {
+        for (header in listOf(mediaHeader(compression = 1), mediaHeader(contentLength = 5))) {
+            val processor = SabrUmpProcessor(shouldDiscardMedia = { true }, maxCollectedSegmentSize = 4)
+            assertFailsWith<SabrProtocolException> { processor.feed(umpPart(UmpPartType.MEDIA_HEADER, header)) }
+        }
+    }
+
+    @Test
+    fun processorValidatesDiscardedSelectedPayloads() {
+        val invalidPayloads =
+            listOf(
+                4 to byteArrayOf(1, 2, 3),
+                4 to byteArrayOf(1, 2, 3, 4, 5),
+                0 to byteArrayOf(1, 2, 3, 4, 5),
+                0 to byteArrayOf(),
+            )
+        for ((contentLength, payload) in invalidPayloads) {
+            val processor = SabrUmpProcessor(shouldDiscardMedia = { true }, maxCollectedSegmentSize = 4)
+            val response =
+                umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = contentLength)) +
+                    umpPart(UmpPartType.MEDIA, byteArrayOf(1) + payload) +
+                    umpPart(UmpPartType.MEDIA_END, byteArrayOf(1))
+            assertFailsWith<SabrProtocolException> { processor.feed(response) }
+        }
+    }
+
+    @Test
+    fun processorCountsDiscardedSelectedMediaTowardResponseLimit() {
+        val processor = SabrUmpProcessor(shouldDiscardMedia = { true }, maxResponseMediaBytes = 5)
+        val response =
+            umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 3)) +
+                umpPart(UmpPartType.MEDIA, byteArrayOf(1, 1, 2, 3)) +
+                umpPart(UmpPartType.MEDIA_END, byteArrayOf(1))
+        processor.feed(response)
+        val error = assertFailsWith<SabrProtocolException> { processor.feed(response) }
+        assertEquals("SABR response media exceeded the memory limit", error.message)
+        assertEquals(0, processor.retainedMediaBufferCount)
+
+        processor.resetForNextResponse()
+        processor.feed(response)
+        processor.finish()
+
+        val rawLimit = SabrUmpProcessor(shouldDiscardMedia = { true }, maxResponseBytes = response.size.toLong() - 1)
+        assertFailsWith<SabrProtocolException> { rawLimit.feed(response) }
+    }
+
+    @Test
     fun formatInitializationPreservesCompletenessMetadata() {
         val payload =
             ProtoWriter()
