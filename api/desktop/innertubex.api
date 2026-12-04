@@ -258,6 +258,7 @@ public final class com/metrolist/innertubex/extraction/ContentHints {
 	public final fun getAllowHls ()Z
 	public final fun getAllowProgressive ()Z
 	public final fun getAllowSabr ()Z
+	public final fun getAllowWebmVideo ()Z
 	public final fun getEndpointParams ()Ljava/lang/String;
 	public final fun getMaxVideoHeight ()Ljava/lang/Integer;
 	public final fun getPlaybackClientOverrideId ()Ljava/lang/String;
@@ -274,8 +275,8 @@ public final class com/metrolist/innertubex/extraction/ContentHints {
 	public fun toString ()Ljava/lang/String;
 	public final fun withPremium (Z)Lcom/metrolist/innertubex/extraction/ContentHints;
 	public static synthetic fun withPremium$default (Lcom/metrolist/innertubex/extraction/ContentHints;ZILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/ContentHints;
-	public final fun withStreamCapabilities (ZZZZ)Lcom/metrolist/innertubex/extraction/ContentHints;
-	public static synthetic fun withStreamCapabilities$default (Lcom/metrolist/innertubex/extraction/ContentHints;ZZZZILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/ContentHints;
+	public final fun withStreamCapabilities (ZZZZZ)Lcom/metrolist/innertubex/extraction/ContentHints;
+	public static synthetic fun withStreamCapabilities$default (Lcom/metrolist/innertubex/extraction/ContentHints;ZZZZZILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/ContentHints;
 }
 
 public final class com/metrolist/innertubex/extraction/ExtractedMediaMetadata {
@@ -4253,9 +4254,9 @@ public final class com/metrolist/innertubex/sabr/SabrBootstrap {
 public final class com/metrolist/innertubex/sabr/SabrBootstrapFactoryKt {
 	public static final fun requireAllowedSabrUrl (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun sabrRequestOrigin (Ljava/lang/String;)Ljava/lang/String;
-	public static final fun toSabrBootstrap (Lcom/metrolist/innertubex/models/response/PlayerResponse;ILjava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;)Lcom/metrolist/innertubex/sabr/SabrBootstrap;
+	public static final fun toSabrBootstrap (Lcom/metrolist/innertubex/models/response/PlayerResponse;ILjava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Z)Lcom/metrolist/innertubex/sabr/SabrBootstrap;
 	public static final fun toSabrBootstrap (Lcom/metrolist/innertubex/models/response/PlayerResponse;Lcom/metrolist/innertubex/models/YouTubeClient;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Ljava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;)Lcom/metrolist/innertubex/sabr/SabrBootstrap;
-	public static synthetic fun toSabrBootstrap$default (Lcom/metrolist/innertubex/models/response/PlayerResponse;ILjava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;ILjava/lang/Object;)Lcom/metrolist/innertubex/sabr/SabrBootstrap;
+	public static synthetic fun toSabrBootstrap$default (Lcom/metrolist/innertubex/models/response/PlayerResponse;ILjava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;ZILjava/lang/Object;)Lcom/metrolist/innertubex/sabr/SabrBootstrap;
 	public static synthetic fun toSabrBootstrap$default (Lcom/metrolist/innertubex/models/response/PlayerResponse;Lcom/metrolist/innertubex/models/YouTubeClient;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;Ljava/lang/String;Lcom/metrolist/innertubex/models/response/PlayerResponse$StreamingData$Format;ILjava/lang/Object;)Lcom/metrolist/innertubex/sabr/SabrBootstrap;
 }
 

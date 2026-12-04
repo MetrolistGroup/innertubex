@@ -32,6 +32,10 @@ public class ContentHints(
     public var allowProgressive: Boolean = false
         private set
 
+    /** WebM video formats; off for hosts such as AVPlayer that cannot play them. */
+    public var allowWebmVideo: Boolean = true
+        private set
+
     public operator fun component1(): Boolean? = isExplicit
 
     public operator fun component2(): Boolean? = isKidsContent
@@ -85,6 +89,7 @@ public class ContentHints(
             it.allowSabr = allowSabr
             it.allowBoundedRange = allowBoundedRange
             it.allowProgressive = allowProgressive
+            it.allowWebmVideo = allowWebmVideo
         }
 
     /** Returns a copy carrying the caller-confirmed entitlement state. */
@@ -98,12 +103,14 @@ public class ContentHints(
         allowSabr: Boolean = true,
         allowBoundedRange: Boolean = true,
         allowProgressive: Boolean = false,
+        allowWebmVideo: Boolean = true,
     ): ContentHints =
         copy().also {
             it.allowHls = allowHls
             it.allowSabr = allowSabr
             it.allowBoundedRange = allowBoundedRange
             it.allowProgressive = allowProgressive
+            it.allowWebmVideo = allowWebmVideo
         }
 
     override fun equals(other: Any?): Boolean {
@@ -124,7 +131,8 @@ public class ContentHints(
             allowHls == other.allowHls &&
             allowSabr == other.allowSabr &&
             allowBoundedRange == other.allowBoundedRange &&
-            allowProgressive == other.allowProgressive
+            allowProgressive == other.allowProgressive &&
+            allowWebmVideo == other.allowWebmVideo
     }
 
     override fun hashCode(): Int {
@@ -143,7 +151,8 @@ public class ContentHints(
         result = 31 * result + allowHls.hashCode()
         result = 31 * result + allowSabr.hashCode()
         result = 31 * result + allowBoundedRange.hashCode()
-        return 31 * result + allowProgressive.hashCode()
+        result = 31 * result + allowProgressive.hashCode()
+        return 31 * result + allowWebmVideo.hashCode()
     }
 
     override fun toString(): String = diagnosticSummary()
@@ -155,7 +164,7 @@ public fun ContentHints.diagnosticSummary(): String =
         "endpointParamsPresent=${endpointParams != null}, wantVideo=$wantVideo, " +
         "clientOverride=$playbackClientOverrideId, sabrFirst=$sabrFirst, maxVideoHeight=$maxVideoHeight, " +
         "premium=$premium, allowHls=$allowHls, allowSabr=$allowSabr, allowBoundedRange=$allowBoundedRange, " +
-        "allowProgressive=$allowProgressive}"
+        "allowProgressive=$allowProgressive, allowWebmVideo=$allowWebmVideo}"
 
 public data class PlayerConfig(
     val playerUrl: String,

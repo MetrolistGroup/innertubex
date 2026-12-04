@@ -1156,6 +1156,20 @@ class InnerTubeExtractorTest {
         }
 
     @Test
+    fun webmVideoIsSkippedWhenTheHostCannotPlayIt() =
+        runBlocking {
+            val client = jsonClient(VIDEO_RESPONSE)
+            val hints = ContentHints(isExplicit = true, wantVideo = true).withStreamCapabilities(allowWebmVideo = false)
+            val stream = extractor(client).extract("video", hints)
+
+            assertNotNull(stream)
+            assertEquals(136, stream.videoItag)
+            assertEquals("video/mp4", stream.videoMimeType?.substringBefore(';'))
+            assertEquals(listOf(720), stream.availableVideoHeights)
+            client.close()
+        }
+
+    @Test
     fun adaptiveVideoIsPreferredOverHigherBitrateProgressiveVideo() =
         runBlocking {
             val client = jsonClient(PROGRESSIVE_AND_ADAPTIVE_VIDEO_RESPONSE)

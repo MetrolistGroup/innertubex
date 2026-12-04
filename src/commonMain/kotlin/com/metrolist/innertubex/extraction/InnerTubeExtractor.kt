@@ -1238,6 +1238,7 @@ class InnerTubeExtractor internal constructor(
                     streamingData.adaptiveFormats
             val availableVideoHeights =
                 allFormats
+                    .filter { hints.allowWebmVideo || !it.isWebm() }
                     .mapNotNull { format -> format.height?.takeIf { format.width != null && it > 0 } }
                     .distinct()
                     .sorted()
@@ -1263,7 +1264,7 @@ class InnerTubeExtractor internal constructor(
                     if (hints.wantVideo) {
                         selectBestVideoFormat(
                             formats =
-                                preferredVideoFormats(result, requireUrl = false, validateUrls = false).filter {
+                                preferredVideoFormats(result, hints, requireUrl = false, validateUrls = false).filter {
                                     it.itag > 0 && (it.lastModified?.toLongOrNull() ?: 0L) > 0L
                                 },
                             requireUrl = false,
@@ -1289,6 +1290,7 @@ class InnerTubeExtractor internal constructor(
                                 requestUserAgent = result.userAgent,
                                 requestOrigin = sabrRequestOrigin(result.clientName),
                                 videoFormat = videoFormat,
+                                allowWebmVideo = hints.allowWebmVideo,
                             ).copy(tokenVisitorData = result.visitorData)
                     }
                 val untransformedBootstrap = bootstrapResult.getOrNull()
@@ -1511,7 +1513,7 @@ class InnerTubeExtractor internal constructor(
             val directAudioIsBest = directFastPathCandidate === bestAvailableAudioFormat
             val wantVideo = hints.wantVideo
             val directVideoFormats =
-                if (wantVideo) preferredVideoFormats(result, requireUrl = true) else emptyList()
+                if (wantVideo) preferredVideoFormats(result, hints, requireUrl = true) else emptyList()
             val preferredDirectVideo =
                 selectBestVideoFormat(directVideoFormats, maxHeight = hints.maxVideoHeight ?: 2160)
             val directFastPathVideo =
@@ -1526,7 +1528,7 @@ class InnerTubeExtractor internal constructor(
             val preferredAvailableVideo =
                 if (wantVideo) {
                     selectBestVideoFormat(
-                        preferredVideoFormats(result, requireUrl = false),
+                        preferredVideoFormats(result, hints, requireUrl = false),
                         requireUrl = false,
                         maxHeight = hints.maxVideoHeight ?: 2160,
                     )
@@ -1642,7 +1644,7 @@ class InnerTubeExtractor internal constructor(
             val rawAudioFormats = selectableFormats.filter { it.width == null }
             val preferredRawAudioFormat = selectBestAudioFormat(rawAudioFormats, audioQuality, requireUrl = false)
             val audioFormatsForCipher = preferredRawAudioFormat?.let { listOf(it) } ?: rawAudioFormats
-            val rawVideoFormats = if (hints.wantVideo) preferredVideoFormats(result, requireUrl = false) else emptyList()
+            val rawVideoFormats = if (hints.wantVideo) preferredVideoFormats(result, hints, requireUrl = false) else emptyList()
             val preferredRawVideoFormat =
                 selectBestVideoFormat(
                     rawVideoFormats,
@@ -2164,6 +2166,7 @@ class InnerTubeExtractor internal constructor(
 
     private fun preferredVideoFormats(
         result: ClientResult,
+        hints: ContentHints,
         requireUrl: Boolean,
         validateUrls: Boolean = true,
     ): List<Format> {
@@ -2171,6 +2174,7 @@ class InnerTubeExtractor internal constructor(
 
         fun Format.isCandidate(): Boolean =
             width != null &&
+                (hints.allowWebmVideo || !isWebm()) &&
                 (!validateUrls || url.isNullOrBlank() || hasUsableMediaUrl(result)) &&
                 (!requireUrl || !url.isNullOrBlank())
         val adaptive = streamingData.adaptiveFormats.filter { it.isCandidate() }
@@ -2180,6 +2184,8 @@ class InnerTubeExtractor internal constructor(
                 it.isCandidate() && it.height !in adaptiveHeights
             }
     }
+
+    private fun Format.isWebm(): Boolean = mimeType.contains("webm", ignoreCase = true)
 
     private fun String.extractCodecs(): String? = CODECS_REGEX.find(this)?.groupValues?.getOrNull(1)
 
