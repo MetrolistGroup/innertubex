@@ -263,6 +263,7 @@ public final class com/metrolist/innertubex/extraction/ContentHints {
 	public final fun getPlaybackClientOverrideId ()Ljava/lang/String;
 	public final fun getPremium ()Z
 	public final fun getSabrFirst ()Z
+	public final fun getVideoCodecPrefixes ()Ljava/util/Set;
 	public final fun getWantVideo ()Z
 	public fun hashCode ()I
 	public final fun isAgeRestricted ()Ljava/lang/Boolean;
@@ -276,6 +277,7 @@ public final class com/metrolist/innertubex/extraction/ContentHints {
 	public static synthetic fun withPremium$default (Lcom/metrolist/innertubex/extraction/ContentHints;ZILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/ContentHints;
 	public final fun withStreamCapabilities (ZZZZ)Lcom/metrolist/innertubex/extraction/ContentHints;
 	public static synthetic fun withStreamCapabilities$default (Lcom/metrolist/innertubex/extraction/ContentHints;ZZZZILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/ContentHints;
+	public final fun withVideoCodecPrefixes (Ljava/util/Set;)Lcom/metrolist/innertubex/extraction/ContentHints;
 }
 
 public final class com/metrolist/innertubex/extraction/ExtractedMediaMetadata {
