@@ -1238,6 +1238,7 @@ class InnerTubeExtractor internal constructor(
                     streamingData.adaptiveFormats
             val availableVideoHeights =
                 allFormats
+                    .filter { hints.allowWebmVideo || !it.isWebm() }
                     .mapNotNull { format -> format.height?.takeIf { format.width != null && it > 0 } }
                     .distinct()
                     .sorted()

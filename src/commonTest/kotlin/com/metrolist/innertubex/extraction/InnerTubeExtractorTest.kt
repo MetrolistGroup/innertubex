@@ -1165,6 +1165,7 @@ class InnerTubeExtractorTest {
             assertNotNull(stream)
             assertEquals(136, stream.videoItag)
             assertEquals("video/mp4", stream.videoMimeType?.substringBefore(';'))
+            assertEquals(listOf(720), stream.availableVideoHeights)
             client.close()
         }
 
