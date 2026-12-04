@@ -108,6 +108,11 @@ val stream = extractor.extract(
 )
 ```
 
+Hosts with limited video decoding support can use
+`ContentHints(wantVideo = true).withVideoCodecPrefixes(setOf("avc1", "avc3"))`
+to restrict direct and SABR video selection to H.264. An empty set keeps all
+codecs eligible. HLS manifests remain available for the host player to select.
+
 ### Player cipher backend
 
 The common backend uses hosted `com.github.MetrolistGroup.quackjs:quackjs:0.1.4`,

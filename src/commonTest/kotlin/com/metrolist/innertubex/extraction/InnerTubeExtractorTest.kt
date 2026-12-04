@@ -1156,6 +1156,54 @@ class InnerTubeExtractorTest {
         }
 
     @Test
+    fun videoCodecConstraintSkipsHigherResolutionWebm() =
+        runBlocking {
+            val client = jsonClient(VIDEO_RESPONSE)
+            val hints = ContentHints(isExplicit = true, wantVideo = true).withVideoCodecPrefixes(setOf("avc1"))
+            val stream = extractor(client).extract("video", hints)
+
+            assertNotNull(stream)
+            assertEquals(136, stream.videoItag)
+            assertEquals(listOf(720), stream.availableVideoHeights)
+            client.close()
+        }
+
+    @Test
+    fun videoCodecConstraintIncludesCipheredAvc() =
+        runBlocking {
+            val response =
+                VIDEO_RESPONSE.replace(
+                    "\"itag\":136,\"url\":\"https://r.googlevideo.com/videoplayback\"",
+                    "\"itag\":136,\"signatureCipher\":\"url=https%3A%2F%2Fr.googlevideo.com%2Fvideoplayback&sp=sig&s=encrypted\"",
+                )
+            val client = jsonClient(response)
+            val stream =
+                makeExtractor(client, InnerTube(client, retryDelay = {}), CountingParser(), cipherService = RecordingCipherService())
+                    .extract("video", ContentHints(isExplicit = true, wantVideo = true).withVideoCodecPrefixes(setOf("avc1")))
+
+            assertNotNull(stream)
+            assertEquals(136, stream.videoItag)
+            client.close()
+        }
+
+    @Test
+    fun incompatibleAdaptiveVideoDoesNotHideMuxedAvc() =
+        runBlocking {
+            val response =
+                PROGRESSIVE_AND_ADAPTIVE_VIDEO_RESPONSE.replace(
+                    "stream=adaptive\",\"mimeType\":\"video/mp4; codecs=\\\"avc1\\\"",
+                    "stream=adaptive\",\"mimeType\":\"video/webm; codecs=\\\"vp9\\\"",
+                )
+            val client = jsonClient(response)
+            val hints = ContentHints(isExplicit = true, wantVideo = true).withVideoCodecPrefixes(setOf("AVC1"))
+            val stream = extractor(client).extract("video", hints)
+
+            assertNotNull(stream)
+            assertEquals(22, stream.videoItag)
+            client.close()
+        }
+
+    @Test
     fun adaptiveVideoIsPreferredOverHigherBitrateProgressiveVideo() =
         runBlocking {
             val client = jsonClient(PROGRESSIVE_AND_ADAPTIVE_VIDEO_RESPONSE)
