@@ -2507,7 +2507,18 @@ class InnerTubeExtractorTest {
     @Test
     fun sabrResponseBuildsAudioBootstrap() =
         runBlocking {
-            val client = jsonClient(SABR_RESPONSE)
+            val response = Json.decodeFromString<PlayerResponse>(SABR_RESPONSE)
+            val streaming = checkNotNull(response.streamingData)
+            val video = streaming.adaptiveFormats.first { it.width != null }
+            val avc = video.copy(itag = 136, width = 1280, height = 720, bitrate = 2_000_000)
+            val vp9 = avc.copy(itag = 247, mimeType = "video/webm; codecs=\"vp9\"", bitrate = 1_000_000)
+            val client =
+                jsonClient(
+                    Json.encodeToString(
+                        PlayerResponse.serializer(),
+                        response.copy(streamingData = streaming.copy(adaptiveFormats = streaming.adaptiveFormats + avc + vp9)),
+                    ),
+                )
             val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
             val manifest =
                 checkNotNull(
@@ -2551,6 +2562,19 @@ class InnerTubeExtractorTest {
             assertEquals("sabr://video", stream.audioUrl)
             assertEquals(140, stream.itag)
             assertNotNull(stream.sabrBootstrap)
+
+            val videoHints = ContentHints(wantVideo = true, playbackClientOverrideId = "WEB_SABR")
+            val unrestricted = assertNotNull(extractor.extract("video", videoHints)?.sabrVideoBootstrap)
+            val constrained =
+                assertNotNull(
+                    extractor.extract("video", videoHints.withVideoCodecPrefixes(setOf("avc1")))?.sabrVideoBootstrap,
+                )
+            assertEquals(136, constrained.selectedVideoFormat?.itag)
+            assertEquals(listOf(160, 136), constrained.videoVariants.map { it.format.itag })
+            assertEquals(160, constrained.withVideoVariant(constrained.videoVariants.first()).selectedVideoFormat?.itag)
+            val excludedVariant = unrestricted.videoVariants.last()
+            assertEquals(247, excludedVariant.format.itag)
+            assertFailsWith<IllegalArgumentException> { constrained.withVideoVariant(excludedVariant) }
             client.close()
         }
 

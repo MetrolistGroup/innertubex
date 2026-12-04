@@ -1278,10 +1278,18 @@ class InnerTubeExtractor internal constructor(
                     continue
                 }
                 val rawSabrUrl = streamingData.serverAbrStreamingUrl
+                val bootstrapResponse =
+                    if (videoFormat == null || hints.videoCodecPrefixes.isEmpty()) {
+                        response
+                    } else {
+                        val compatibleFormats =
+                            streamingData.adaptiveFormats.filter { it.width == null || it.matchesVideoCodec(hints) }
+                        response.copy(streamingData = streamingData.copy(adaptiveFormats = compatibleFormats))
+                    }
                 // Validate the bootstrap (duration, format identities, bounded config) before paying for any n transform.
                 val bootstrapResult =
                     runCatching {
-                        response
+                        bootstrapResponse
                             .toSabrBootstrap(
                                 clientId = result.clientId,
                                 clientVersion = result.clientVersion,
