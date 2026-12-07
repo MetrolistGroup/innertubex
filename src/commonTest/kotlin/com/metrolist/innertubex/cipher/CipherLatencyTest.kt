@@ -54,4 +54,49 @@ class CipherLatencyTest {
                 service.dispose()
             }
         }
+
+    @Test
+    fun coldFaradayRefreshOverlapsCanonicalPlayerScriptDownload() =
+        runBlocking {
+            val faradayStarted = CompletableDeferred<Unit>()
+            val scriptStarted = CompletableDeferred<Unit>()
+            val sourceUrl = "https://raw.githubusercontent.com/MetrolistGroup/faraday/main/player_configs.json"
+            val repository =
+                object : PlayerConfigRepository {
+                    override val enabled = true
+                    override val defaultSourceUrl = sourceUrl
+                    override val sourceUrl = sourceUrl
+                    override var cachedJson = ""
+                    override var cachedAtMs = 0L
+                    override var cachedSourceUrl = ""
+                    override var cachedEtag = ""
+                }
+            val engine =
+                MockEngine { request ->
+                    if (request.url.encodedPath.endsWith("player_configs.json")) {
+                        faradayStarted.complete(Unit)
+                        withTimeout(2_000) { scriptStarted.await() }
+                        respond(
+                            """{"schemaVersion":1,"players":{"12345678":{"sig":"S(1,2,INPUT)","nClass":"X","sts":20613}}}""",
+                            HttpStatusCode.OK,
+                        )
+                    } else {
+                        scriptStarted.complete(Unit)
+                        withTimeout(2_000) { faradayStarted.await() }
+                        respond(YouTubeCipherServiceTest.PLAYER_CODE, HttpStatusCode.OK)
+                    }
+                }
+            val client = HttpClient(engine)
+            val service = YouTubeCipherService(client, RemotePlayerConfigStore(client, repository))
+            val localeVariantUrl = "https://www.youtube.com/s/player/12345678/player_ias.vflset/en_US/base.js"
+            try {
+                val result = service.processNParameter(localeVariantUrl, "${YouTubeCipherServiceTest.MEDIA_URL}?n=abc")
+                assertEquals("${YouTubeCipherServiceTest.MEDIA_URL}?n=abc_done", result)
+                assertEquals(1, engine.requestHistory.count { it.url.encodedPath.endsWith("player_configs.json") })
+                assertEquals(1, engine.requestHistory.count { it.url.encodedPath.endsWith("/en_GB/base.js") })
+            } finally {
+                service.dispose()
+                client.close()
+            }
+        }
 }

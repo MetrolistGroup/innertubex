@@ -16,9 +16,11 @@ import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -284,11 +286,57 @@ class YouTubeCipherService(
                 return program
             }
         }
-        store?.let {
-            if (it.getConfig(playerUrl) == null) {
-                it.forceRefresh(missingHash = RemotePlayerConfigParser.extractPlayerHash(playerUrl))
+        val canonicalUrl = canonicalPlayerUrl(playerUrl)
+        val shouldOverlapScriptFetch =
+            store != null &&
+                cachedConfig?.config == null &&
+                faradayCipherPlayerUrl(playerUrl) == canonicalUrl &&
+                cacheMutex.withLock {
+                    generation == disposeGeneration &&
+                        canonicalUrl !in playerCodeCache &&
+                        compileFailures.none { (failedKey, failed) ->
+                            failedKey.playerUrl == canonicalUrl && failed.failedAt.elapsedNow() < COMPILE_FAILURE_COOLDOWN
+                        }
+                }
+        return if (shouldOverlapScriptFetch) {
+            coroutineScope {
+                val scriptPrefetch =
+                    launch {
+                        try {
+                            getOrDownloadPlayerCode(canonicalUrl, generation)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // programAt reports and falls back on script download errors.
+                        }
+                    }
+                try {
+                    refreshStoreConfig(store, playerUrl)
+                    resolveProgramAfterStoreRefresh(playerUrl, store, generation)
+                } finally {
+                    scriptPrefetch.cancel()
+                }
             }
+        } else {
+            store?.let { refreshStoreConfig(it, playerUrl) }
+            resolveProgramAfterStoreRefresh(playerUrl, store, generation)
         }
+    }
+
+    private suspend fun refreshStoreConfig(
+        store: RemotePlayerConfigStore,
+        playerUrl: String,
+    ) {
+        if (store.getConfig(playerUrl) == null) {
+            store.forceRefresh(missingHash = RemotePlayerConfigParser.extractPlayerHash(playerUrl))
+        }
+    }
+
+    private suspend fun resolveProgramAfterStoreRefresh(
+        playerUrl: String,
+        store: RemotePlayerConfigStore?,
+        generation: Long,
+    ): PlayerProgram? {
         val snapshot = store?.cachedConfigSnapshot(playerUrl)
         val key = programKey(playerUrl, snapshot?.config)
         val epoch = snapshot?.epoch ?: 0L

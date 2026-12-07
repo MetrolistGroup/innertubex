@@ -11,6 +11,7 @@ import io.ktor.http.content.OutgoingContent
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.cancel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -29,6 +30,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
+import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -1373,6 +1375,214 @@ class SabrAudioStreamTest {
 
             assertEquals(2, requests)
             assertEquals(2, chunks.size)
+        }
+
+    @Test
+    fun retriesTransientTransportExceptionMidBodyAndResumesFromEmittedSegment() =
+        runBlocking {
+            var requests = 0
+            var resumeRequestBody: ByteArray? = null
+            val segment0Emitted = CompletableDeferred<Unit>()
+            val engine =
+                MockEngine { request ->
+                    requests++
+                    if (requests == 1) {
+                        val channel = ByteChannel(autoFlush = true)
+                        launch {
+                            channel.writeFully(initializationAndSegmentResponse(endSegmentNumber = 1, durationMs = 2_000))
+                            segment0Emitted.await()
+                            channel.cancel(IOException("transient mid-body drop"))
+                        }
+                        respond(
+                            content = channel,
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                        )
+                    } else {
+                        resumeRequestBody = (request.body as OutgoingContent.ByteArrayContent).bytes()
+                        respond(
+                            content = finalSegmentResponse(),
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                        )
+                    }
+                }
+            val diagnostics = mutableListOf<SabrResponseDiagnostics>()
+            val chunks = mutableListOf<SabrChunk>()
+            SabrAudioStream(
+                httpClient = HttpClient(engine),
+                bootstrap = bootstrap().copy(durationMs = 2_000, contentLengthBytes = 10),
+                onResponse = { diagnostics += it },
+                requestRetryDelay = {},
+            ).chunks().collect { chunk ->
+                chunks += chunk
+                if (chunk.sequenceNumber == 0) segment0Emitted.complete(Unit)
+            }
+
+            assertEquals(2, requests)
+            assertEquals(listOf(null, 0, 1), chunks.map(SabrChunk::sequenceNumber))
+            assertEquals(1_000L, decodePlayerTimeMs(resumeRequestBody ?: error("No resume request")))
+            assertEquals(1, diagnostics.last().transientRetryCount)
+        }
+
+    @Test
+    fun persistentMidBodyTransportErrorsStopAfterTransientRetryLimit() =
+        runBlocking {
+            var requests = 0
+            val engine =
+                MockEngine {
+                    requests++
+                    val channel = ByteChannel(autoFlush = true)
+                    launch {
+                        channel.cancel(IOException("persistent network drop"))
+                    }
+                    respond(
+                        content = channel,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                    )
+                }
+
+            assertFailsWith<SabrProtocolException> {
+                SabrAudioStream(
+                    httpClient = HttpClient(engine),
+                    bootstrap = bootstrap(),
+                    requestRetryDelay = {},
+                ).bytes().toList()
+            }
+            assertEquals(3, requests)
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun consumesNextRequestBackoffOnceWithoutRepeatingAcrossFollowupRequests() =
+        runTest {
+            var requests = 0
+            val diagnostics = mutableListOf<SabrResponseDiagnostics>()
+            val client =
+                HttpClient(MockEngine) {
+                    engine {
+                        dispatcher = StandardTestDispatcher(testScheduler)
+                        addHandler {
+                            requests++
+                            when (requests) {
+                                1 -> {
+                                    respond(
+                                        content =
+                                            initializationAndSegmentResponse(endSegmentNumber = 2, durationMs = 3_000) +
+                                                umpPart(
+                                                    UmpPartType.NEXT_REQUEST_POLICY,
+                                                    ProtoWriter().apply { int64(4, 1_500L) }.toByteArray(),
+                                                ),
+                                        status = HttpStatusCode.OK,
+                                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                                    )
+                                }
+
+                                2 -> {
+                                    respond("temporary", HttpStatusCode.ServiceUnavailable)
+                                }
+
+                                3 -> {
+                                    respond(
+                                        content = mediaResponseSegment(3, 1, 1_000, byteArrayOf(8, 9, 10)),
+                                        status = HttpStatusCode.OK,
+                                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                                    )
+                                }
+
+                                else -> {
+                                    respond(
+                                        content =
+                                            mediaResponseSegment(4, 2, 2_000, byteArrayOf(11, 12, 13)) +
+                                                umpPart(UmpPartType.END_OF_TRACK, byteArrayOf()),
+                                        status = HttpStatusCode.OK,
+                                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            try {
+                val startVirtualMs = testScheduler.currentTime
+                val chunks =
+                    SabrAudioStream(
+                        httpClient = client,
+                        bootstrap = bootstrap().copy(durationMs = 3_000, contentLengthBytes = 13),
+                        onResponse = { diagnostics += it },
+                        requestRetryDelay = {},
+                    ).chunks().toList()
+                val elapsedVirtualMs = testScheduler.currentTime - startVirtualMs
+                assertEquals(4, requests)
+                assertEquals(listOf(null, 0, 1, 2), chunks.map(SabrChunk::sequenceNumber))
+                assertEquals(1_500L, elapsedVirtualMs)
+                assertEquals(0L, diagnostics.last().backoffTimeMs)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun redirectOnlyResponseFollowsNewUrlWithoutWaitingForLateTokenOrBurningNoProgressBudget() =
+        runBlocking {
+            val hosts = mutableListOf<String>()
+            val tokenGate = CompletableDeferred<ByteArray?>()
+            val engine =
+                MockEngine { request ->
+                    hosts += request.url.host
+                    val content =
+                        if (hosts.size == 1) {
+                            umpPart(
+                                UmpPartType.SABR_REDIRECT,
+                                ProtoWriter().apply { string(1, "https://edge2.googlevideo.com/videoplayback?sabr=1") }.toByteArray(),
+                            )
+                        } else {
+                            completeResponse(endSegmentNumber = 0)
+                        }
+                    respond(
+                        content = content,
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                    )
+                }
+
+            val chunks =
+                withTimeout(2_000) {
+                    SabrAudioStream(
+                        httpClient = HttpClient(engine),
+                        bootstrap = bootstrap(),
+                        maxRequestsWithoutProgress = 1,
+                        tokenSupplier = { tokenGate.await() },
+                    ).bytes().toList()
+                }
+
+            assertEquals(listOf("example.googlevideo.com", "edge2.googlevideo.com"), hosts)
+            assertEquals(2, chunks.size)
+        }
+
+    @Test
+    fun excessiveConsecutiveRedirectsFailClosed() =
+        runBlocking {
+            var count = 0
+            val engine =
+                MockEngine {
+                    count++
+                    respond(
+                        content =
+                            umpPart(
+                                UmpPartType.SABR_REDIRECT,
+                                ProtoWriter().apply { string(1, "https://edge$count.googlevideo.com/videoplayback?sabr=1") }.toByteArray(),
+                            ),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                    )
+                }
+
+            assertFailsWith<SabrProtocolException> {
+                SabrAudioStream(HttpClient(engine), bootstrap()).bytes().toList()
+            }
+            assertEquals(6, count)
         }
 
     @Test
