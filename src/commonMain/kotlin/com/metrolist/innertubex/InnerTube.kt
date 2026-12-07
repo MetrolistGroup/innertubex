@@ -8,7 +8,10 @@ import com.metrolist.innertubex.models.body.AccountMenuBody
 import com.metrolist.innertubex.models.body.AccountsListBody
 import com.metrolist.innertubex.models.body.Action
 import com.metrolist.innertubex.models.body.BrowseBody
+import com.metrolist.innertubex.models.body.CreateCommentBody
+import com.metrolist.innertubex.models.body.CreateCommentReplyBody
 import com.metrolist.innertubex.models.body.CreatePlaylistBody
+import com.metrolist.innertubex.models.body.PerformCommentActionBody
 import com.metrolist.innertubex.models.body.DeletePrivatelyOwnedEntityBody
 import com.metrolist.innertubex.models.body.EditPlaylistBody
 import com.metrolist.innertubex.models.body.FeedbackBody
@@ -24,6 +27,9 @@ import com.metrolist.innertubex.models.body.SearchBody
 import com.metrolist.innertubex.models.body.SubscribeBody
 import com.metrolist.innertubex.models.response.ImageUploadResponse
 import com.metrolist.innertubex.utils.parseCookieString
+import com.metrolist.innertubex.utils.encodeQueryComponent
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import com.metrolist.innertubex.utils.sanitizeCookieString
 import com.metrolist.innertubex.utils.sanitizeVisitorData
 import com.metrolist.innertubex.utils.sha1
@@ -98,8 +104,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -1816,6 +1820,75 @@ class InnerTube(
         }
     }
 
+    suspend fun performCommentAction(
+        client: YouTubeClient,
+        action: String,
+    ) = performCommentAction(client, action, sessionSnapshot())
+
+    suspend fun performCommentAction(
+        client: YouTubeClient,
+        action: String,
+        requestSession: SessionSnapshot,
+    ) = executeMutation("performCommentAction", requestSession) { requestSession ->
+        httpClient.postBounded("comment/perform_comment_action") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                PerformCommentActionBody(
+                    context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    actions = listOf(action),
+                ),
+            )
+        }
+    }
+
+    suspend fun createComment(
+        client: YouTubeClient,
+        videoId: String,
+        commentText: String,
+    ) = createComment(client, videoId, commentText, sessionSnapshot())
+
+    suspend fun createComment(
+        client: YouTubeClient,
+        videoId: String,
+        commentText: String,
+        requestSession: SessionSnapshot,
+    ) = executeMutation("createComment", requestSession) { requestSession ->
+        httpClient.postBounded("comment/create_comment") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                CreateCommentBody(
+                    context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    commentText = commentText,
+                    createCommentParams = encodeCreateCommentParams(videoId),
+                ),
+            )
+        }
+    }
+
+    suspend fun createCommentReply(
+        client: YouTubeClient,
+        createReplyParams: String,
+        commentText: String,
+    ) = createCommentReply(client, createReplyParams, commentText, sessionSnapshot())
+
+    suspend fun createCommentReply(
+        client: YouTubeClient,
+        createReplyParams: String,
+        commentText: String,
+        requestSession: SessionSnapshot,
+    ) = executeMutation("createCommentReply", requestSession) { requestSession ->
+        httpClient.postBounded("comment/create_comment_reply") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                CreateCommentReplyBody(
+                    context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    commentText = commentText,
+                    createReplyParams = createReplyParams,
+                ),
+            )
+        }
+    }
+
     suspend fun subscribeChannel(
         client: YouTubeClient,
         channelId: String,
@@ -2370,3 +2443,29 @@ internal const val PLAYER_RESPONSE_TV_FIELD_MASK =
     "$PLAYER_RESPONSE_FIELD_MASK," +
         "adPlacements(adPlacementRenderer(config(adPlacementConfig(kind))," +
         "renderer(instreamVideoAdRenderer(playerVars,skipOffsetMilliseconds))))"
+
+@OptIn(ExperimentalEncodingApi::class)
+internal fun encodeCreateCommentParams(videoId: String): String {
+    require(videoId.isNotBlank()) { "videoId must not be blank" }
+    val videoIdBytes = videoId.encodeToByteArray()
+    // protobuf: field 2 (video_id), wire type 2 (length-delimited) => tag 0x12
+    val length = encodeVarint(videoIdBytes.size)
+    val message = ByteArray(1 + length.size + videoIdBytes.size)
+    message[0] = 0x12
+    length.copyInto(message, destinationOffset = 1)
+    videoIdBytes.copyInto(message, destinationOffset = 1 + length.size)
+    return encodeQueryComponent(Base64.UrlSafe.encode(message).trimEnd('='))
+}
+
+private fun encodeVarint(value: Int): ByteArray {
+    require(value >= 0) { "varint value must be non-negative" }
+    var remaining = value
+    val out = ArrayList<Byte>(4)
+    do {
+        var byte = remaining and 0x7f
+        remaining = remaining ushr 7
+        if (remaining != 0) byte = byte or 0x80
+        out.add(byte.toByte())
+    } while (remaining != 0)
+    return out.toByteArray()
+}
