@@ -739,7 +739,6 @@ private class SabrMediaStream(
                                     val supplied = pendingToken.await()
                                     if (supplied != null) {
                                         poToken = supplied
-                                        protectionPending = false
                                         protectionRetryCount = 0
                                         protectionRetryLimit = null
                                         omittedProtectionPendingCount = 0

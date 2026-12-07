@@ -1426,14 +1426,22 @@ class SabrAudioStreamTest {
         }
 
     @Test
-    fun bodyDropPreservesProtectionAllowanceAndRequiresAcceptance() =
+    fun bodyDropPreservesProtectionUntilAcceptedWithOrWithoutLateToken() =
         runBlocking {
-            for ((allowance, accepted) in listOf(0 to false, 3 to false, 3 to true)) {
+            for ((allowance, accepted, lateToken) in listOf(
+                Triple(0, false, false),
+                Triple(3, false, false),
+                Triple(3, true, false),
+                Triple(0, false, true),
+                Triple(0, true, true),
+            )) {
                 var requests = 0
                 val segmentEmitted = CompletableDeferred<Unit>()
+                val suppliedToken = CompletableDeferred<ByteArray>()
+                val token = byteArrayOf(5, 6)
                 val client =
                     HttpClient(
-                        MockEngine {
+                        MockEngine { request ->
                             requests++
                             if (requests == 1) {
                                 val channel = ByteChannel(autoFlush = true)
@@ -1447,10 +1455,14 @@ class SabrAudioStreamTest {
                                             mediaResponseSegment(2, 0, 0, byteArrayOf(5, 6, 7)),
                                     )
                                     segmentEmitted.await()
+                                    if (lateToken) suppliedToken.complete(token)
                                     channel.cancel(IOException("body dropped after protection status"))
                                 }
                                 respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
                             } else {
+                                if (lateToken) {
+                                    assertContentEquals(token, streamingToken((request.body as OutgoingContent.ByteArrayContent).bytes()))
+                                }
                                 val status =
                                     if (accepted) {
                                         umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(status = 1))
@@ -1473,6 +1485,12 @@ class SabrAudioStreamTest {
                             client,
                             bootstrap().copy(durationMs = 2_000, contentLengthBytes = 10),
                             requestRetryDelay = {},
+                            tokenSupplier =
+                                if (lateToken) {
+                                    { suppliedToken.await() }
+                                } else {
+                                    null
+                                },
                         ).chunks().collect { chunk ->
                             chunks += chunk
                             if (chunk.sequenceNumber == 0) segmentEmitted.complete(Unit)
@@ -1485,7 +1503,7 @@ class SabrAudioStreamTest {
                         val error = assertFailsWith<SabrProtocolException> { collectStream() }
                         assertEquals(SabrFailureKind.ATTESTATION_REQUIRED, error.kind)
                     }
-                    assertEquals(if (allowance == 0) 1 else 2, requests)
+                    assertEquals(if (allowance == 0 && !lateToken) 1 else 2, requests)
                 } finally {
                     client.close()
                 }
