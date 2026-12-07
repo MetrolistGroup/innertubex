@@ -268,6 +268,7 @@ private class SabrMediaStream(
                             poToken = poToken,
                         )
                     lastRequestStarted = TimeSource.Monotonic.markNow()
+                    var retryableTransportFailure = true
                     val retryResponse =
                         try {
                             preparePost(withRequestNumber(streamingUrl, requestNumber++)) {
@@ -283,6 +284,7 @@ private class SabrMediaStream(
                                 }
                                 setBody(request)
                             }.execute { response ->
+                                retryableTransportFailure = false
                                 lastResponseStatus = response.status.value
                                 lastResponseContentType = response.headers[HttpHeaders.ContentType]
                                 lastResponseBytes = 0L
@@ -600,6 +602,7 @@ private class SabrMediaStream(
                                 }
 
                                 var drainTimedOut = false
+                                var bodyFailure: Throwable? = null
                                 try {
                                     while (!terminalProtection) {
                                         // Only time spent waiting on the network counts; emitting can block on player readahead.
@@ -657,13 +660,16 @@ private class SabrMediaStream(
                                     channel.cancel(cancelled)
                                     throw cancelled
                                 } catch (error: Throwable) {
-                                    // Preserve buffered ranges for any segments already emitted before a mid-body transport drop.
-                                    if (error is IOException || error is HttpRequestTimeoutException) recordEmittedSegments()
                                     channel.cancel(error)
-                                    throw error
+                                    if (error !is IOException && error !is HttpRequestTimeoutException) throw error
+                                    // Apply emitted progress and observed protection state before retrying a partial response.
+                                    bodyFailure = error
                                 }
 
-                                consecutiveTransientFailures = 0
+                                if (bodyFailure == null) {
+                                    consecutiveTransientFailures = 0
+                                    if (!responseRedirected) consecutiveRedirects = 0
+                                }
                                 recordEmittedSegments()
 
                                 when {
@@ -759,6 +765,11 @@ private class SabrMediaStream(
                                     )
                                 }
 
+                                bodyFailure?.let {
+                                    retryableTransportFailure = true
+                                    throw it
+                                }
+
                                 if (newSegmentCount == 0 && !ended) {
                                     if (responseRedirected) {
                                         if (++consecutiveRedirects > MAX_CONSECUTIVE_REDIRECTS) {
@@ -795,7 +806,10 @@ private class SabrMediaStream(
                             throw cancelled
                         } catch (error: Exception) {
                             if (
+                                !retryableTransportFailure ||
                                 (error !is IOException && error !is HttpRequestTimeoutException) ||
+                                ended || hasReachedFinalSequence() ||
+                                (initialization?.endSegmentNumber == null && playerTimeMs >= expectedDurationMs(initialization)) ||
                                 consecutiveTransientFailures >= MAX_TRANSIENT_RETRIES
                             ) {
                                 throw error

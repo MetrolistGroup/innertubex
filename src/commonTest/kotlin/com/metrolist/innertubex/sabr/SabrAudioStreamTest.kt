@@ -1426,6 +1426,180 @@ class SabrAudioStreamTest {
         }
 
     @Test
+    fun bodyDropPreservesProtectionAllowanceAndRequiresAcceptance() =
+        runBlocking {
+            for ((allowance, accepted) in listOf(0 to false, 3 to false, 3 to true)) {
+                var requests = 0
+                val segmentEmitted = CompletableDeferred<Unit>()
+                val client =
+                    HttpClient(
+                        MockEngine {
+                            requests++
+                            if (requests == 1) {
+                                val channel = ByteChannel(autoFlush = true)
+                                launch {
+                                    channel.writeFully(
+                                        initializationResponsePrefix(endSegmentNumber = 1, durationMs = 2_000) +
+                                            umpPart(
+                                                UmpPartType.STREAM_PROTECTION_STATUS,
+                                                streamProtectionStatus(status = 2, maxRetries = allowance),
+                                            ) +
+                                            mediaResponseSegment(2, 0, 0, byteArrayOf(5, 6, 7)),
+                                    )
+                                    segmentEmitted.await()
+                                    channel.cancel(IOException("body dropped after protection status"))
+                                }
+                                respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                            } else {
+                                val status =
+                                    if (accepted) {
+                                        umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(status = 1))
+                                    } else {
+                                        byteArrayOf()
+                                    }
+                                respond(
+                                    finalSegmentResponse() + status,
+                                    HttpStatusCode.OK,
+                                    headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                                )
+                            }
+                        },
+                    )
+                try {
+                    val chunks = mutableListOf<SabrChunk>()
+
+                    suspend fun collectStream() {
+                        SabrAudioStream(
+                            client,
+                            bootstrap().copy(durationMs = 2_000, contentLengthBytes = 10),
+                            requestRetryDelay = {},
+                        ).chunks().collect { chunk ->
+                            chunks += chunk
+                            if (chunk.sequenceNumber == 0) segmentEmitted.complete(Unit)
+                        }
+                    }
+                    if (accepted) {
+                        collectStream()
+                        assertEquals(listOf(null, 0, 1), chunks.map(SabrChunk::sequenceNumber))
+                    } else {
+                        val error = assertFailsWith<SabrProtocolException> { collectStream() }
+                        assertEquals(SabrFailureKind.ATTESTATION_REQUIRED, error.kind)
+                    }
+                    assertEquals(if (allowance == 0) 1 else 2, requests)
+                } finally {
+                    client.close()
+                }
+            }
+        }
+
+    @Test
+    fun bodyDropAfterFinalMediaDoesNotReportCompletion() =
+        runBlocking {
+            var requests = 0
+            var retries = 0
+            val segmentEmitted = CompletableDeferred<Unit>()
+            val client =
+                HttpClient(
+                    MockEngine {
+                        requests++
+                        val channel = ByteChannel(autoFlush = true)
+                        launch {
+                            channel.writeFully(initializationAndSegmentResponse(endSegmentNumber = 0, durationMs = 1_000))
+                            segmentEmitted.await()
+                            channel.cancel(IOException("response tail dropped"))
+                        }
+                        respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                    },
+                )
+            try {
+                assertFailsWith<SabrProtocolException> {
+                    SabrAudioStream(client, bootstrap(), requestRetryDelay = { retries++ }).chunks().collect { chunk ->
+                        if (chunk.sequenceNumber == 0) segmentEmitted.complete(Unit)
+                    }
+                }
+                assertEquals(1, requests)
+                assertEquals(0, retries)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun observerIoFailureDoesNotRetrySuccessfulResponse() =
+        runBlocking {
+            var requests = 0
+            var retries = 0
+            val client =
+                HttpClient(
+                    MockEngine {
+                        check(++requests <= 3) { "Observer failure triggered repeated requests" }
+                        respond(
+                            umpPart(UmpPartType.NEXT_REQUEST_POLICY, nextRequestPolicy(0)),
+                            HttpStatusCode.OK,
+                            headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
+                        )
+                    },
+                )
+            try {
+                assertFailsWith<SabrProtocolException> {
+                    SabrAudioStream(
+                        client,
+                        bootstrap(),
+                        onResponse = { if (it.failureCategory == null) throw IOException("observer write failed") },
+                        requestRetryDelay = { retries++ },
+                    ).chunks().toList()
+                }
+                assertEquals(1, requests)
+                assertEquals(0, retries)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun nonRedirectResponseBreaksConsecutiveRedirectChain() =
+        runBlocking {
+            var requests = 0
+            val client =
+                HttpClient(
+                    MockEngine {
+                        requests++
+                        val content =
+                            when (requests) {
+                                4 -> {
+                                    umpPart(UmpPartType.NEXT_REQUEST_POLICY, nextRequestPolicy(0))
+                                }
+
+                                8 -> {
+                                    completeResponse(endSegmentNumber = 0)
+                                }
+
+                                else -> {
+                                    umpPart(
+                                        UmpPartType.SABR_REDIRECT,
+                                        ProtoWriter()
+                                            .apply {
+                                                string(
+                                                    1,
+                                                    "https://edge$requests.googlevideo.com/videoplayback",
+                                                )
+                                            }.toByteArray(),
+                                    )
+                                }
+                            }
+                        respond(content, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                    },
+                )
+            try {
+                val chunks = SabrAudioStream(client, bootstrap(), maxRequestsWithoutProgress = 2).chunks().toList()
+                assertEquals(listOf(null, 0), chunks.map(SabrChunk::sequenceNumber))
+                assertEquals(8, requests)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
     fun persistentMidBodyTransportErrorsStopAfterTransientRetryLimit() =
         runBlocking {
             var requests = 0

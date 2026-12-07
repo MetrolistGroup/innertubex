@@ -314,6 +314,8 @@ internal class PlayerClientDirector(
                 (attemptResult.failure?.status.isAccountGateStatus() || attemptResult.failure?.status == "ERROR") &&
                 attemptResult.requestFailure == null
             val healthScope = ClientHealthScope.from(effectiveRequestBudget.withKnownAge(hints), authenticated)
+            val capabilityRestricted =
+                !hints.allowHls && attemptResult.observedResponse?.let { isPlayable(it, client, allowHls = true) } == true
             selectedClient.manifest
                 ?.id
                 ?.takeUnless {
@@ -330,7 +332,7 @@ internal class PlayerClientDirector(
                         // Success is left to the host: a playable response can still fail at the CDN,
                         // and recording it here would clear that failure's cooldown.
                         // Content denials, including generic UNPLAYABLE, do not establish client-wide failure.
-                        attempt == null && !attemptResult.tokenUnavailable && !attemptResult.budgetExhausted &&
+                        attempt == null && !capabilityRestricted && !attemptResult.tokenUnavailable && !attemptResult.budgetExhausted &&
                             !attemptResult.failure?.status.isAccountGateStatus() &&
                             attemptResult.failure?.status != "ERROR" &&
                             attemptResult.failure?.status != "UNPLAYABLE" &&
@@ -994,6 +996,7 @@ internal class PlayerClientDirector(
             ClientAttemptResult(
                 attempt = null,
                 failure = tokenizedResponse.playabilityStatus.toFailure(),
+                observedResponse = tokenizedResponse,
             )
         }
     }

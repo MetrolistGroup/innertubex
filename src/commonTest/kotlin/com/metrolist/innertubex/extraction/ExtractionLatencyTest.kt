@@ -347,12 +347,28 @@ class ExtractionLatencyTest {
             val hlsClient =
                 HttpClient(
                     MockEngine {
-                        val body = if (++call == 1) hlsOnly else directAudio
+                        val body =
+                            when (++call) {
+                                1 -> hlsOnly
+                                3 -> """{"playabilityStatus":{"status":"OK"}}"""
+                                else -> directAudio
+                            }
                         respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
                     },
                 ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
             val hlsTube = InnerTube(hlsClient, retryDelay = {}).also { it.visitorData = "visitor" }
             try {
+                val healthFailures = mutableListOf<ClientFailureKind>()
+                val health =
+                    object : ClientHealthMonitor {
+                        override fun recordFailure(
+                            clientId: String,
+                            kind: ClientFailureKind,
+                            scope: ClientHealthScope?,
+                        ) {
+                            healthFailures += kind
+                        }
+                    }
                 val manifests = listOf("VISIONOS", "VISIONOS_0_1").map { checkNotNull(PlaybackClientCatalog.findManifest(it)) }
                 val director =
                     PlayerClientDirector(
@@ -364,6 +380,7 @@ class ExtractionLatencyTest {
                                 ClientSelectionResult(manifests.map { SelectedClient(it.client, it) })
                         },
                         UnavailableTokenProvider,
+                        health,
                     )
                 val batch =
                     director.fetchPlayerResponses(
@@ -373,6 +390,14 @@ class ExtractionLatencyTest {
                         acceptCipherOnlyResponse = true,
                     )
                 assertEquals(listOf("VISIONOS_0_1__nopo"), batch.playableResponses.map { it.profileId })
+                assertTrue(healthFailures.isEmpty())
+                director.fetchPlayerResponses(
+                    "video-without-transport",
+                    PlayerConfig("player.js", null, null, null),
+                    ContentHints().withStreamCapabilities(allowHls = false),
+                    acceptCipherOnlyResponse = true,
+                )
+                assertEquals(listOf(ClientFailureKind.PLAYABILITY), healthFailures)
             } finally {
                 hlsTube.close()
                 hlsClient.close()
