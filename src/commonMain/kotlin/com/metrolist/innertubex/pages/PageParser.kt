@@ -136,9 +136,27 @@ internal object PageParser {
     }
 
     fun searchPage(root: JsonObject): SearchPage {
-        val sections = sections(root)
+        val shelves =
+            shelves(root).map { shelf ->
+                section(shelf).let { if (shelf.first == "musicCardShelfRenderer") linkedArtistsOnly(it) else it }
+            }
+        // Unfiltered results come as one itemSectionRenderer per row.
+        val rows =
+            root.findObjects("itemSectionRenderer").flatMap { renderer ->
+                renderer["contents"].arr().orEmpty().mapNotNull { item(it.obj()) }
+            }
+        val sections = (shelves + linkedArtistsOnly(Section(null, rows))).filter { it.items.isNotEmpty() }
         return SearchPage(sections, sections.singleOrNull()?.continuation)
     }
+
+    // Unfiltered rows start with an unlinked type label ("Song • 5:38"), so a plain-text artist there is a guess.
+    private fun linkedArtistsOnly(section: Section): Section =
+        section.copy(
+            items =
+                section.items.map { item ->
+                    if (item is SongItem && item.artists.all { it.id == null }) item.copy(artists = emptyList()) else item
+                },
+        )
 
     fun itemsPage(root: JsonObject): YouTubeDataPage<YTItem> {
         root["onResponseReceivedActions"].findObject("appendContinuationItemsAction")?.get("continuationItems").arr()?.let {

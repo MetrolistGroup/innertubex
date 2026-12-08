@@ -197,6 +197,12 @@ class PageParserTest {
         assertEquals("UCartist1", unfiltered.sections[0].items[0].id)
         assertNull(unfiltered.continuation)
 
+        val rows = unfiltered.sections[1]
+        assertNull(rows.title)
+        assertEquals(listOf("song1video", "labelled"), rows.items.map { it.id })
+        assertEquals(emptyList(), (rows.items[1] as SongItem).artists)
+        assertEquals(338, (rows.items[1] as SongItem).durationSeconds)
+
         val filtered = PageParser.searchPage(json(FILTERED_SEARCH))
         assertEquals("search-next", filtered.continuation)
         assertEquals(listOf("song1video"), filtered.items.map { it.id })
@@ -377,7 +383,12 @@ class PageParserTest {
               {"musicCardShelfRenderer":{"header":{"musicCardShelfHeaderBasicRenderer":{"title":{"runs":[{"text":"Top result"}]}}},
                 "title":{"runs":[{"text":"Artist One","navigationEndpoint":${browse("UCartist1", "MUSIC_PAGE_TYPE_ARTIST")}}]},
                 "contents":[$SONG_ROW]}},
-              {"musicShelfRenderer":{"title":{"runs":[{"text":"Songs"}]},"contents":[$SONG_ROW]}}
+              {"itemSectionRenderer":{"contents":[$SONG_ROW]}},
+              {"itemSectionRenderer":{"contents":[{"musicResponsiveListItemRenderer":{
+                "flexColumns":[
+                  {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Labelled","navigationEndpoint":{"watchEndpoint":{"videoId":"labelled"}}}]}}},
+                  {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song"},{"text":" • "},{"text":"5:38"}]}}}
+                ]}}]}}
             ]}}}}]}}}
             """.trimIndent()
 
