@@ -88,3 +88,17 @@ public data class BrowseLink(
     val params: String? = null,
     val color: Long? = null,
 ) : YTItem
+
+public data class Section(
+    val title: String?,
+    val items: List<YTItem>,
+    val more: BrowseLink? = null,
+    val continuation: String? = null,
+)
+
+public data class BrowsePage(
+    val title: String?,
+    val chips: List<BrowseLink>,
+    val sections: List<Section>,
+    val continuation: String?,
+)
