@@ -134,6 +134,14 @@ internal object PageParser {
         )
     }
 
+    fun itemsPage(root: JsonObject): YouTubeDataPage<YTItem> {
+        root["onResponseReceivedActions"].findObject("appendContinuationItemsAction")?.get("continuationItems").arr()?.let {
+            return YouTubeDataPage(it.mapNotNull { element -> item(element.obj()) }, continuationAtEnd(it))
+        }
+        val shelf = shelves(root).firstOrNull()?.let(::section) ?: return YouTubeDataPage(emptyList(), null)
+        return YouTubeDataPage(shelf.items, shelf.continuation)
+    }
+
     private val SHELVES =
         setOf(
             "musicCarouselShelfRenderer",

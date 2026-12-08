@@ -3,8 +3,11 @@ package com.metrolist.innertubex.pages
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.bodyAsJsonObjectLimited
 import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.YouTubeDataPage
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
@@ -46,6 +49,44 @@ public suspend fun InnerTube.podcastPage(
     browseId: String,
     setLogin: Boolean = false,
 ): PodcastPage? = parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin)) { PageParser.podcastPage(it, browseId) }
+
+public suspend fun InnerTube.moreItems(
+    continuation: String,
+    setLogin: Boolean = false,
+): YouTubeDataPage<YTItem> = parse(browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin), PageParser::itemsPage)
+
+public suspend fun InnerTube.moreEpisodes(
+    continuation: String,
+    setLogin: Boolean = false,
+): YouTubeDataPage<EpisodeItem> =
+    moreItems(continuation, setLogin).let { YouTubeDataPage(it.items.filterIsInstance<EpisodeItem>(), it.continuation) }
+
+/**
+ * Emits every page until the list ends. YouTube sometimes repeats the last token instead of
+ * ending a list, so a repeated token also stops it.
+ *
+ * ```
+ * continuationFlow(page.items) { innerTube.moreItems(it) }.collect { show(it) }
+ * ```
+ */
+public fun <T> continuationFlow(
+    first: YouTubeDataPage<T>,
+    maxPages: Int = 100,
+    next: suspend (continuation: String) -> YouTubeDataPage<T>,
+): Flow<List<T>> =
+    flow {
+        require(maxPages > 0) { "maxPages must be positive" }
+        val seen = mutableSetOf<String>()
+        var page = first
+        var pages = 1
+        while (true) {
+            emit(page.items)
+            val token = page.continuation ?: break
+            if (!seen.add(token) || pages >= maxPages) break
+            page = next(token)
+            pages++
+        }
+    }
 
 private suspend fun <T> parse(
     response: HttpResponse,

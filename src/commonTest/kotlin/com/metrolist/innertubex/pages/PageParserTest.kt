@@ -1,6 +1,7 @@
 package com.metrolist.innertubex.pages
 
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.models.YouTubeDataPage
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -10,6 +11,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -160,6 +162,34 @@ class PageParserTest {
         assertNull(PageParser.playlistPage(json("{}"), "VLmissing"))
     }
 
+    @Test
+    fun itemContinuationsInBothFormats() {
+        val legacy = PageParser.itemsPage(json(SHELF_CONTINUATION))
+        assertEquals(listOf("song1video"), legacy.items.map { it.id })
+        assertEquals("legacy-next", legacy.continuation)
+
+        val appended = PageParser.itemsPage(json(APPEND_CONTINUATION))
+        assertEquals(listOf("song1video"), appended.items.map { it.id })
+        assertEquals("append-next", appended.continuation)
+
+        assertEquals(emptyList(), PageParser.itemsPage(json("{}")).items)
+    }
+
+    @Test
+    fun continuationFlowFollowsTokensAndStopsOnRepeat() =
+        runBlocking {
+            val requested = mutableListOf<String>()
+            val pages =
+                continuationFlow(YouTubeDataPage(listOf(1), "a")) { token ->
+                    requested += token
+                    if (token == "a") YouTubeDataPage(listOf(2), "b") else YouTubeDataPage(listOf(3), "a")
+                }.toList()
+
+            assertEquals(listOf(listOf(1), listOf(2), listOf(3)), pages)
+            assertEquals(listOf("a", "b"), requested)
+            assertEquals(1, continuationFlow(YouTubeDataPage(listOf(1), "a"), maxPages = 1) { error("not called") }.toList().size)
+        }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {
@@ -301,6 +331,17 @@ class PageParserTest {
                 "continuations":[{"nextContinuationData":{"continuation":"shelf-next"}}]
               }}]}}
             }}}
+            """.trimIndent()
+
+        val SHELF_CONTINUATION =
+            """{"continuationContents":{"musicShelfContinuation":{"contents":[$SONG_ROW],"continuations":[{"nextContinuationData":{"continuation":"legacy-next"}}]}}}"""
+
+        val APPEND_CONTINUATION =
+            """
+            {"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[
+              $SONG_ROW,
+              {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"append-next"}}}}
+            ]}}]}
             """.trimIndent()
     }
 }
