@@ -31,7 +31,7 @@ public suspend fun InnerTube.browsePage(
     browseId: String,
     params: String? = null,
     setLogin: Boolean = false,
-): BrowsePage = parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId, params = params, setLogin = setLogin), PageParser::browsePage)
+): BrowsePage = parse(PageParser::browsePage) { browse(YouTubeClient.WEB_REMIX, browseId = browseId, params = params, setLogin = setLogin) }
 
 /** Pass a chip's [BrowseLink.params] to open that chip. */
 public suspend fun InnerTube.home(params: String? = null): BrowsePage = browsePage("FEmusic_home", params)
@@ -43,13 +43,13 @@ public suspend fun InnerTube.moodsAndGenres(): BrowsePage = browsePage("FEmusic_
 public suspend fun InnerTube.moreSections(
     continuation: String,
     setLogin: Boolean = false,
-): BrowsePage = parse(browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin), PageParser::browsePage)
+): BrowsePage = parse(PageParser::browsePage) { browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin) }
 
 public suspend fun InnerTube.artistPage(browseId: String): ArtistPage? =
-    parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId)) { PageParser.artistPage(it, browseId) }
+    parse({ PageParser.artistPage(it, browseId) }) { browse(YouTubeClient.WEB_REMIX, browseId = browseId) }
 
 public suspend fun InnerTube.albumPage(browseId: String): AlbumPage? =
-    parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId)) { PageParser.albumPage(it, browseId) }
+    parse({ PageParser.albumPage(it, browseId) }) { browse(YouTubeClient.WEB_REMIX, browseId = browseId) }
 
 /** Takes the ID with or without the `VL` prefix. Private playlists need [setLogin]. */
 public suspend fun InnerTube.playlistPage(
@@ -57,18 +57,24 @@ public suspend fun InnerTube.playlistPage(
     setLogin: Boolean = false,
 ): PlaylistPage? {
     val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
-    return parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin)) { PageParser.playlistPage(it, browseId) }
+    return parse({ PageParser.playlistPage(it, browseId) }) { browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin) }
 }
 
 public suspend fun InnerTube.podcastPage(
     browseId: String,
     setLogin: Boolean = false,
-): PodcastPage? = parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin)) { PageParser.podcastPage(it, browseId) }
+): PodcastPage? =
+    parse({ PageParser.podcastPage(it, browseId) }) {
+        browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin)
+    }
 
 public suspend fun InnerTube.moreItems(
     continuation: String,
     setLogin: Boolean = false,
-): YouTubeDataPage<YTItem> = parse(browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin), PageParser::itemsPage)
+): YouTubeDataPage<YTItem> =
+    parse(PageParser::itemsPage) {
+        browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin)
+    }
 
 public suspend fun InnerTube.moreEpisodes(
     continuation: String,
@@ -79,10 +85,10 @@ public suspend fun InnerTube.moreEpisodes(
 public suspend fun InnerTube.searchPage(
     query: String,
     filter: SearchFilter? = null,
-): SearchPage = parse(search(YouTubeClient.WEB_REMIX, query = query, params = filter?.params), PageParser::searchPage)
+): SearchPage = parse(PageParser::searchPage) { search(YouTubeClient.WEB_REMIX, query = query, params = filter?.params) }
 
 public suspend fun InnerTube.moreSearchResults(continuation: String): YouTubeDataPage<YTItem> =
-    parse(search(YouTubeClient.WEB_REMIX, continuation = continuation), PageParser::itemsPage)
+    parse(PageParser::itemsPage) { search(YouTubeClient.WEB_REMIX, continuation = continuation) }
 
 public suspend fun InnerTube.watchQueue(
     videoId: String? = null,
@@ -90,14 +96,14 @@ public suspend fun InnerTube.watchQueue(
     params: String? = null,
 ): WatchQueue {
     require(videoId != null || playlistId != null) { "A video or playlist ID is required" }
-    return parse(next(YouTubeClient.WEB_REMIX, videoId = videoId, playlistId = playlistId, params = params), PageParser::watchQueue)
+    return parse(PageParser::watchQueue) { next(YouTubeClient.WEB_REMIX, videoId = videoId, playlistId = playlistId, params = params) }
 }
 
 public suspend fun InnerTube.moreQueue(
     continuation: String,
     playlistId: String? = null,
 ): YouTubeDataPage<SongItem> =
-    parse(next(YouTubeClient.WEB_REMIX, playlistId = playlistId, continuation = continuation), PageParser::watchQueue).items
+    parse(PageParser::watchQueue) { next(YouTubeClient.WEB_REMIX, playlistId = playlistId, continuation = continuation) }.items
 
 /**
  * Emits every page until the list ends. YouTube sometimes repeats the last token instead of
@@ -126,9 +132,14 @@ public fun <T> continuationFlow(
         }
     }
 
-private suspend fun <T> parse(
-    response: HttpResponse,
+// Continuation tokens only work with the visitor ID of the first page, so make sure the session has one.
+private suspend fun <T> InnerTube.parse(
     block: (JsonObject) -> T,
-): T = withContext(Dispatchers.Default) { block(response.bodyAsJsonObjectLimited(MAX_PAGE_BYTES)) }
+    request: suspend InnerTube.() -> HttpResponse,
+): T {
+    fetchFreshVisitorData(sessionSnapshot())
+    val response = request()
+    return withContext(Dispatchers.Default) { block(response.bodyAsJsonObjectLimited(MAX_PAGE_BYTES)) }
+}
 
 private const val MAX_PAGE_BYTES = 4 * 1024 * 1024
