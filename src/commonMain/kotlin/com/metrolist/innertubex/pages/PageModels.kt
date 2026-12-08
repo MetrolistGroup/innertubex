@@ -132,3 +132,10 @@ public data class PodcastPage(
     val description: String?,
     val episodes: YouTubeDataPage<EpisodeItem>,
 )
+
+public data class SearchPage(
+    val sections: List<Section>,
+    val continuation: String?,
+) {
+    val items: List<YTItem> get() = sections.flatMap { it.items }
+}

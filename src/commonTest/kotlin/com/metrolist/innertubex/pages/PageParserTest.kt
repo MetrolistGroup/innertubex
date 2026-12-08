@@ -190,6 +190,18 @@ class PageParserTest {
             assertEquals(1, continuationFlow(YouTubeDataPage(listOf(1), "a"), maxPages = 1) { error("not called") }.toList().size)
         }
 
+    @Test
+    fun searchReadsTopResultAndFilteredContinuation() {
+        val unfiltered = PageParser.searchPage(json(SEARCH))
+        assertEquals("Top result", unfiltered.sections[0].title)
+        assertEquals("UCartist1", unfiltered.sections[0].items[0].id)
+        assertNull(unfiltered.continuation)
+
+        val filtered = PageParser.searchPage(json(FILTERED_SEARCH))
+        assertEquals("search-next", filtered.continuation)
+        assertEquals(listOf("song1video"), filtered.items.map { it.id })
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {
@@ -342,6 +354,23 @@ class PageParserTest {
               $SONG_ROW,
               {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"append-next"}}}}
             ]}}]}
+            """.trimIndent()
+
+        val SEARCH =
+            """
+            {"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+              {"musicCardShelfRenderer":{"header":{"musicCardShelfHeaderBasicRenderer":{"title":{"runs":[{"text":"Top result"}]}}},
+                "title":{"runs":[{"text":"Artist One","navigationEndpoint":${browse("UCartist1", "MUSIC_PAGE_TYPE_ARTIST")}}]},
+                "contents":[$SONG_ROW]}},
+              {"musicShelfRenderer":{"title":{"runs":[{"text":"Songs"}]},"contents":[$SONG_ROW]}}
+            ]}}}}]}}}
+            """.trimIndent()
+
+        val FILTERED_SEARCH =
+            """
+            {"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+              {"musicShelfRenderer":{"contents":[$SONG_ROW],"continuations":[{"nextContinuationData":{"continuation":"search-next"}}]}}
+            ]}}}}]}}}
             """.trimIndent()
     }
 }

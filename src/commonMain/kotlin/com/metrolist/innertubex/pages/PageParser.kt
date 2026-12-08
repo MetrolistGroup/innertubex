@@ -134,6 +134,11 @@ internal object PageParser {
         )
     }
 
+    fun searchPage(root: JsonObject): SearchPage {
+        val sections = sections(root)
+        return SearchPage(sections, sections.singleOrNull()?.continuation)
+    }
+
     fun itemsPage(root: JsonObject): YouTubeDataPage<YTItem> {
         root["onResponseReceivedActions"].findObject("appendContinuationItemsAction")?.get("continuationItems").arr()?.let {
             return YouTubeDataPage(it.mapNotNull { element -> item(element.obj()) }, continuationAtEnd(it))

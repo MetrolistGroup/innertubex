@@ -11,6 +11,21 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
+/** YouTube Music search filters, passed as the search `params`. */
+public enum class SearchFilter(
+    public val params: String,
+) {
+    SONGS("EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D"),
+    VIDEOS("EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D"),
+    ALBUMS("EgWKAQIYAWoKEAkQChAFEAMQBA%3D%3D"),
+    ARTISTS("EgWKAQIgAWoKEAkQChAFEAMQBA%3D%3D"),
+    FEATURED_PLAYLISTS("EgeKAQQoADgBagwQDhAKEAMQBRAJEAQ%3D"),
+    COMMUNITY_PLAYLISTS("EgeKAQQoAEABagoQAxAEEAoQCRAF"),
+    PODCASTS("EgWKAQJQAWoKEAkQChAFEAMQBA%3D%3D"),
+    EPISODES("EgWKAQJIAWoKEAkQChAFEAMQBA%3D%3D"),
+    PROFILES("EgWKAQJYAWoSEAUQCRADEAQQEBAVEAoQDhAR"),
+}
+
 /** Any shelf-based browse page. Library pages (`FEmusic_library_*`, `FEmusic_liked_*`) need [setLogin]. */
 public suspend fun InnerTube.browsePage(
     browseId: String,
@@ -60,6 +75,14 @@ public suspend fun InnerTube.moreEpisodes(
     setLogin: Boolean = false,
 ): YouTubeDataPage<EpisodeItem> =
     moreItems(continuation, setLogin).let { YouTubeDataPage(it.items.filterIsInstance<EpisodeItem>(), it.continuation) }
+
+public suspend fun InnerTube.searchPage(
+    query: String,
+    filter: SearchFilter? = null,
+): SearchPage = parse(search(YouTubeClient.WEB_REMIX, query = query, params = filter?.params), PageParser::searchPage)
+
+public suspend fun InnerTube.moreSearchResults(continuation: String): YouTubeDataPage<YTItem> =
+    parse(search(YouTubeClient.WEB_REMIX, continuation = continuation), PageParser::itemsPage)
 
 /**
  * Emits every page until the list ends. YouTube sometimes repeats the last token instead of
