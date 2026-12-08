@@ -8,6 +8,8 @@ that `0.x` releases may contain breaking API changes.
 
 ### Added
 
+- Parsed page models in `com.metrolist.innertubex.pages`: home, charts, moods and genres, artist, album,
+  playlist, podcast, search and up next pages, with `continuationFlow` to load the rest of a list.
 - `ContentHints.withStreamCapabilities(allowWebmVideo = false)` leaves WebM video formats out of video
   selection and SABR video variants for hosts such as AVPlayer that cannot play them, so selection can
   fall back to MP4 where available.
