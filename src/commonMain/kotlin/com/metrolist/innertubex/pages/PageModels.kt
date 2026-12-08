@@ -139,3 +139,10 @@ public data class SearchPage(
 ) {
     val items: List<YTItem> get() = sections.flatMap { it.items }
 }
+
+public data class WatchQueue(
+    val items: YouTubeDataPage<SongItem>,
+    val currentIndex: Int?,
+    val lyricsBrowseId: String?,
+    val relatedBrowseId: String?,
+)

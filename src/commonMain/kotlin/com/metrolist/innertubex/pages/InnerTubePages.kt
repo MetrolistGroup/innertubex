@@ -84,6 +84,21 @@ public suspend fun InnerTube.searchPage(
 public suspend fun InnerTube.moreSearchResults(continuation: String): YouTubeDataPage<YTItem> =
     parse(search(YouTubeClient.WEB_REMIX, continuation = continuation), PageParser::itemsPage)
 
+public suspend fun InnerTube.watchQueue(
+    videoId: String? = null,
+    playlistId: String? = null,
+    params: String? = null,
+): WatchQueue {
+    require(videoId != null || playlistId != null) { "A video or playlist ID is required" }
+    return parse(next(YouTubeClient.WEB_REMIX, videoId = videoId, playlistId = playlistId, params = params), PageParser::watchQueue)
+}
+
+public suspend fun InnerTube.moreQueue(
+    continuation: String,
+    playlistId: String? = null,
+): YouTubeDataPage<SongItem> =
+    parse(next(YouTubeClient.WEB_REMIX, playlistId = playlistId, continuation = continuation), PageParser::watchQueue).items
+
 /**
  * Emits every page until the list ends. YouTube sometimes repeats the last token instead of
  * ending a list, so a repeated token also stops it.

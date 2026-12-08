@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 
 // Shelves are looked up by renderer name anywhere in the response, so a shelf moving
@@ -145,6 +146,25 @@ internal object PageParser {
         }
         val shelf = shelves(root).firstOrNull()?.let(::section) ?: return YouTubeDataPage(emptyList(), null)
         return YouTubeDataPage(shelf.items, shelf.continuation)
+    }
+
+    fun watchQueue(root: JsonObject): WatchQueue {
+        val panel =
+            root.o("continuationContents")?.o("playlistPanelContinuation")
+                ?: root.findObject("playlistPanelRenderer")
+        val contents = panel?.get("contents").arr().orEmpty()
+        val songs = contents.mapNotNull { item(it.obj()) as? SongItem }
+        val selectedId =
+            contents
+                .mapNotNull { it.findObject("playlistPanelVideoRenderer") }
+                .firstOrNull { it["selected"]?.bool() == true }
+                .s("videoId")
+        return WatchQueue(
+            items = YouTubeDataPage(songs, continuationIn(panel)),
+            currentIndex = selectedId?.let { id -> songs.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
+            lyricsBrowseId = root.findString("browseId") { it.startsWith("MPLY") },
+            relatedBrowseId = root.findString("browseId") { it.startsWith("MPTR") },
+        )
     }
 
     private val SHELVES =
@@ -556,6 +576,8 @@ internal object PageParser {
     private fun JsonObject?.o(key: String): JsonObject? = this?.get(key) as? JsonObject
 
     private fun JsonObject?.s(key: String): String? = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun JsonElement.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
 
     private fun JsonElement?.runs(): List<JsonObject> =
         obj()

@@ -202,6 +202,21 @@ class PageParserTest {
         assertEquals(listOf("song1video"), filtered.items.map { it.id })
     }
 
+    @Test
+    fun watchQueueReadsSongsSelectionTabsAndContinuation() {
+        val queue = PageParser.watchQueue(json(NEXT))
+
+        assertEquals(listOf("queue1", "queue2"), queue.items.items.map { it.id })
+        assertEquals(1, queue.currentIndex)
+        assertEquals("radio-next", queue.items.continuation)
+        assertEquals("MPLYlyrics", queue.lyricsBrowseId)
+        assertEquals("MPTRtrelated", queue.relatedBrowseId)
+        val second = queue.items.items[1]
+        assertEquals(listOf(ArtistRef("Byline Artist", null)), second.artists)
+        assertEquals(AlbumRef("Byline Album", "MPREbbyline"), second.album)
+        assertEquals(3723, second.durationSeconds)
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {
@@ -371,6 +386,32 @@ class PageParserTest {
             {"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
               {"musicShelfRenderer":{"contents":[$SONG_ROW],"continuations":[{"nextContinuationData":{"continuation":"search-next"}}]}}
             ]}}}}]}}}
+            """.trimIndent()
+
+        val NEXT =
+            """
+            {"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
+              {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{
+                "contents":[
+                  {"playlistPanelVideoRenderer":{"videoId":"queue1","title":{"runs":[{"text":"First"}]},
+                    "longBylineText":{"runs":[{"text":"Artist One","navigationEndpoint":${browse(
+                "UCartist1",
+                "MUSIC_PAGE_TYPE_ARTIST",
+            )}}]},"lengthText":{"runs":[{"text":"3:45"}]}}},
+                  {"unplayableRenderer":{}},
+                  {"playlistPanelVideoWrapperRenderer":{"primaryRenderer":{"playlistPanelVideoRenderer":{"videoId":"queue2","selected":true,
+                    "title":{"runs":[{"text":"Second"}]},
+                    "longBylineText":{"runs":[{"text":"Byline Artist"},{"text":" • "},{"text":"Byline Album","navigationEndpoint":${browse(
+                "MPREbbyline",
+                "MUSIC_PAGE_TYPE_ALBUM",
+            )}},{"text":" • "},{"text":"2020"}]},
+                    "lengthText":{"runs":[{"text":"1:02:03"}]}}}}}
+                ],
+                "continuations":[{"nextRadioContinuationData":{"continuation":"radio-next"}}]
+              }}}}}},
+              {"tabRenderer":{"endpoint":{"browseEndpoint":{"browseId":"MPLYlyrics"}}}},
+              {"tabRenderer":{"endpoint":{"browseEndpoint":{"browseId":"MPTRtrelated"}}}}
+            ]}}}}}
             """.trimIndent()
     }
 }
