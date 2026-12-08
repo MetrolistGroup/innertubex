@@ -108,6 +108,58 @@ class PageParserTest {
             assertEquals("Quick picks", page.sections.single().title)
         }
 
+    @Test
+    fun albumFillsTrackArtistsAlbumAndArtwork() {
+        val page = PageParser.albumPage(json(ALBUM), "MPREbalbum1")!!
+
+        assertEquals("Album One", page.album.title)
+        assertEquals(listOf(ArtistRef("Artist One", "UCartist1")), page.album.artists)
+        assertEquals(2021, page.album.year)
+        assertEquals("OLAK5uy_album1", page.album.playlistId)
+        assertEquals("Album", page.type)
+        assertEquals("About the album", page.description)
+        val track = page.songs.single()
+        assertEquals(listOf(ArtistRef("Artist One", "UCartist1")), track.artists)
+        assertEquals(AlbumRef("Album One", "MPREbalbum1"), track.album)
+        assertEquals("https://example.invalid/album.jpg", track.thumbnail)
+        assertEquals(190, track.durationSeconds)
+        assertEquals("Other versions", page.sections.single().title)
+    }
+
+    @Test
+    fun playlistReadsHeaderEntriesAndContinuation() {
+        val page = PageParser.playlistPage(json(PLAYLIST), "VLPLlist")!!
+
+        assertEquals("My list", page.playlist.title)
+        assertEquals(ArtistRef("Owner", "UCowner"), page.playlist.author)
+        assertEquals("2 songs", page.countText)
+        assertEquals("playlist-next", page.items.continuation)
+        val song = assertIs<SongItem>(page.items.items.single())
+        assertEquals("set-1", song.playlistSetVideoId)
+        assertEquals(listOf(ArtistRef("Unlinked Artist", null)), song.artists)
+    }
+
+    @Test
+    fun podcastKeepsLocalizedTextAsIs() {
+        val page = PageParser.podcastPage(json(PODCAST), "MPSPPLshow")!!
+
+        assertEquals(ArtistRef("Host", "UChost"), page.podcast.author)
+        assertEquals("shelf-next", page.episodes.continuation)
+        val episode = page.episodes.items.single()
+        assertEquals("episode1", episode.id)
+        assertEquals("MPSPPLshow", episode.podcastId)
+        assertEquals("52 min", episode.durationText)
+        assertNull(episode.durationSeconds)
+        assertEquals("3 days ago", episode.subtitle)
+        assertEquals("set-ep", episode.playlistSetVideoId)
+    }
+
+    @Test
+    fun pagesWithoutHeaderAreNull() {
+        assertNull(PageParser.albumPage(json("{}"), "MPREbmissing"))
+        assertNull(PageParser.playlistPage(json("{}"), "VLmissing"))
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {
@@ -188,6 +240,66 @@ class PageParserTest {
             {"continuationContents":{"sectionListContinuation":{
               "contents":[{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Quick picks"}]}}},"contents":[$SONG_ROW]}}],
               "continuations":[{"nextContinuationData":{"continuation":"sections-next-2"}}]
+            }}}
+            """.trimIndent()
+
+        val ALBUM =
+            """
+            {"contents":{"twoColumnBrowseResultsRenderer":{
+              "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicResponsiveHeaderRenderer":{
+                "title":{"runs":[{"text":"Album One"}]},
+                "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://example.invalid/album.jpg"}]}}},
+                "straplineTextOne":{"runs":[{"text":"Artist One","navigationEndpoint":${browse("UCartist1", "MUSIC_PAGE_TYPE_ARTIST")}}]},
+                "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"2021"}]},
+                "description":{"musicDescriptionShelfRenderer":{"description":{"runs":[{"text":"About the album"}]}}},
+                "buttons":[{"musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"track1","playlistId":"OLAK5uy_album1"}}}}]
+              }}]}}}}],
+              "secondaryContents":{"sectionListRenderer":{"contents":[
+                {"musicShelfRenderer":{"contents":[{"musicResponsiveListItemRenderer":{
+                  "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Track One"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{}}}],
+                  "fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"3:10"}]}}}],
+                  "playlistItemData":{"videoId":"track1"}}}]}},
+                {"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Other versions"}]}}},
+                  "contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Deluxe"}]},"navigationEndpoint":${browse(
+                "MPREbdeluxe",
+                "MUSIC_PAGE_TYPE_ALBUM",
+            )}}}]}}
+              ]}}
+            }}}
+            """.trimIndent()
+
+        val PLAYLIST =
+            """
+            {"contents":{"twoColumnBrowseResultsRenderer":{
+              "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicEditablePlaylistDetailHeaderRenderer":{"header":{"musicResponsiveHeaderRenderer":{
+                "title":{"runs":[{"text":"My list"}]},
+                "straplineTextOne":{"runs":[{"text":"Owner","navigationEndpoint":${browse("UCowner", "MUSIC_PAGE_TYPE_USER_CHANNEL")}}]},
+                "secondSubtitle":{"runs":[{"text":"2 songs"}]}
+              }}}}]}}}}],
+              "secondaryContents":{"sectionListRenderer":{"contents":[{"musicPlaylistShelfRenderer":{"contents":[
+                {"musicResponsiveListItemRenderer":{
+                  "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Listed"}]}}},{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Unlinked Artist"}]}}}],
+                  "playlistItemData":{"videoId":"listed1","playlistSetVideoId":"set-1"}}},
+                {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"playlist-next"}}}}
+              ]}}]}}
+            }}}
+            """.trimIndent()
+
+        val PODCAST =
+            """
+            {"contents":{"twoColumnBrowseResultsRenderer":{
+              "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicResponsiveHeaderRenderer":{
+                "title":{"runs":[{"text":"Show"}]},
+                "straplineTextOne":{"runs":[{"text":"Host","navigationEndpoint":${browse("UChost", "MUSIC_PAGE_TYPE_USER_CHANNEL")}}]}
+              }}]}}}}],
+              "secondaryContents":{"sectionListRenderer":{"contents":[{"musicShelfRenderer":{
+                "contents":[{"musicMultiRowListItemRenderer":{
+                  "title":{"runs":[{"text":"Episode One"}]},
+                  "subtitle":{"runs":[{"text":"3 days ago"}]},
+                  "playbackProgress":{"musicPlaybackProgressRenderer":{"durationText":{"runs":[{"text":"52 min"}]}}},
+                  "onTap":{"watchEndpoint":{"videoId":"episode1","playlistSetVideoId":"set-ep"}}}}],
+                "continuations":[{"nextContinuationData":{"continuation":"shelf-next"}}]
+              }}]}}
             }}}
             """.trimIndent()
     }

@@ -1,5 +1,6 @@
 package com.metrolist.innertubex.pages
 
+import com.metrolist.innertubex.models.YouTubeDataPage
 
 /** [id] is null when the name isn't linked. */
 public data class ArtistRef(
@@ -101,4 +102,33 @@ public data class BrowsePage(
     val chips: List<BrowseLink>,
     val sections: List<Section>,
     val continuation: String?,
+)
+
+public data class ArtistPage(
+    val artist: ArtistItem,
+    val description: String?,
+    val subscriberCountText: String?,
+    val sections: List<Section>,
+)
+
+public data class AlbumPage(
+    val album: AlbumItem,
+    val type: String?,
+    val description: String?,
+    val songs: List<SongItem>,
+    val sections: List<Section>,
+)
+
+public data class PlaylistPage(
+    val playlist: PlaylistItem,
+    val description: String?,
+    val countText: String?,
+    val items: YouTubeDataPage<YTItem>,
+    val sections: List<Section>,
+)
+
+public data class PodcastPage(
+    val podcast: PodcastItem,
+    val description: String?,
+    val episodes: YouTubeDataPage<EpisodeItem>,
 )

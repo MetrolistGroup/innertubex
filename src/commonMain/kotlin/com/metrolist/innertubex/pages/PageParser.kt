@@ -1,5 +1,6 @@
 package com.metrolist.innertubex.pages
 
+import com.metrolist.innertubex.models.YouTubeDataPage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +22,118 @@ internal object PageParser {
         )
     }
 
+    fun artistPage(
+        root: JsonObject,
+        browseId: String,
+    ): ArtistPage? {
+        val header = header(root) ?: return null
+        val title = header["title"].text() ?: return null
+        return ArtistPage(
+            artist = ArtistItem(browseId, title, thumbnailOf(header)),
+            description = descriptionOf(header) ?: root.findObject("musicDescriptionShelfRenderer")?.get("description").text(),
+            subscriberCountText =
+                header.findObject("subscribeButtonRenderer")?.get("subscriberCountText").text()
+                    ?: header["monthlyListenerCount"].text(),
+            sections = sections(root),
+        )
+    }
+
+    fun albumPage(
+        root: JsonObject,
+        browseId: String,
+    ): AlbumPage? {
+        val header = header(root) ?: return null
+        val title = header["title"].text() ?: return null
+        val artists = metadata(header["straplineTextOne"].runs(), artistFallback = true).artists
+        val subtitle = header["subtitle"].runs()
+        val playlistId =
+            header.findObject("playNavigationEndpoint")?.findString("playlistId")
+                ?: header.findObject("watchPlaylistEndpoint").s("playlistId")
+                ?: root["microformat"].findString("urlCanonical")?.substringAfter("list=", "")?.takeIf(String::isNotBlank)
+        val album =
+            AlbumItem(
+                id = browseId,
+                title = title,
+                thumbnail = thumbnailOf(header),
+                artists = artists,
+                year = metadata(subtitle).year,
+                playlistId = playlistId,
+                explicit = hasExplicitBadge(header),
+            )
+        val shelves = shelves(root)
+        val main = shelves.firstOrNull { it.first in LIST_SHELVES }
+        val songs =
+            main
+                ?.let(::section)
+                ?.items
+                .orEmpty()
+                .filterIsInstance<SongItem>()
+                .map { song ->
+                    song.copy(
+                        thumbnail = song.thumbnail ?: album.thumbnail,
+                        artists = song.artists.ifEmpty { artists },
+                        album = song.album ?: AlbumRef(title, browseId),
+                    )
+                }
+        return AlbumPage(
+            album = album,
+            type = subtitle.firstOrNull().s("text")?.trim(),
+            description = descriptionOf(header),
+            songs = songs,
+            sections = (shelves - setOfNotNull(main)).map(::section).filter { it.items.isNotEmpty() },
+        )
+    }
+
+    fun playlistPage(
+        root: JsonObject,
+        browseId: String,
+    ): PlaylistPage? {
+        val header = header(root) ?: return null
+        val title = header["title"].text() ?: return null
+        val shelves = shelves(root)
+        val mainShelf = shelves.firstOrNull { it.first in LIST_SHELVES }
+        val main = mainShelf?.let(::section)
+        return PlaylistPage(
+            playlist =
+                PlaylistItem(
+                    id = browseId,
+                    title = title,
+                    thumbnail = thumbnailOf(header),
+                    author = metadata(header["straplineTextOne"].runs(), artistFallback = true).artists.firstOrNull(),
+                    subtitle = header["subtitle"].text(),
+                ),
+            description = descriptionOf(header),
+            countText = header["secondSubtitle"].text(),
+            items = YouTubeDataPage(main?.items.orEmpty(), main?.continuation),
+            sections = (shelves - setOfNotNull(mainShelf)).map(::section).filter { it.items.isNotEmpty() },
+        )
+    }
+
+    fun podcastPage(
+        root: JsonObject,
+        browseId: String,
+    ): PodcastPage? {
+        val header = header(root) ?: return null
+        val title = header["title"].text() ?: return null
+        val author =
+            linkedRefs(header["straplineTextOne"].runs()).firstOrNull()
+                ?: header["straplineTextOne"].text()?.let { ArtistRef(it, null) }
+        val main = shelves(root).firstOrNull { it.first in LIST_SHELVES }?.let(::section)
+        return PodcastPage(
+            podcast = PodcastItem(browseId, title, thumbnailOf(header), author),
+            description = descriptionOf(header),
+            episodes =
+                YouTubeDataPage(
+                    main
+                        ?.items
+                        .orEmpty()
+                        .filterIsInstance<EpisodeItem>()
+                        .map { it.copy(podcastId = it.podcastId ?: browseId, author = it.author ?: author) },
+                    main?.continuation,
+                ),
+        )
+    }
+
     private val SHELVES =
         setOf(
             "musicCarouselShelfRenderer",
@@ -33,6 +146,7 @@ internal object PageParser {
             "musicPlaylistShelfContinuation",
             "gridContinuation",
         )
+    private val LIST_SHELVES = setOf("musicPlaylistShelfRenderer", "musicShelfRenderer")
 
     private val SKIPPED_KEYS = setOf("responseContext", "frameworkUpdates", "microformat", "menu", "trackingParams")
 
@@ -403,6 +517,11 @@ internal object PageParser {
         )
 
     private fun header(root: JsonObject): JsonObject? = root.findObject(HEADERS)
+
+    private fun descriptionOf(header: JsonObject): String? {
+        val description = header["description"]
+        return (description.findObject("musicDescriptionShelfRenderer")?.get("description") ?: description).text()
+    }
 
     private fun thumbnailOf(renderer: JsonObject?): String? =
         (renderer?.get("thumbnail") ?: renderer?.get("thumbnailRenderer") ?: renderer?.get("foregroundThumbnail"))

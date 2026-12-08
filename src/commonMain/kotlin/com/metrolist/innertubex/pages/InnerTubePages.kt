@@ -27,6 +27,26 @@ public suspend fun InnerTube.moreSections(
     setLogin: Boolean = false,
 ): BrowsePage = parse(browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin), PageParser::browsePage)
 
+public suspend fun InnerTube.artistPage(browseId: String): ArtistPage? =
+    parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId)) { PageParser.artistPage(it, browseId) }
+
+public suspend fun InnerTube.albumPage(browseId: String): AlbumPage? =
+    parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId)) { PageParser.albumPage(it, browseId) }
+
+/** Takes the ID with or without the `VL` prefix. Private playlists need [setLogin]. */
+public suspend fun InnerTube.playlistPage(
+    playlistId: String,
+    setLogin: Boolean = false,
+): PlaylistPage? {
+    val browseId = if (playlistId.startsWith("VL")) playlistId else "VL$playlistId"
+    return parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin)) { PageParser.playlistPage(it, browseId) }
+}
+
+public suspend fun InnerTube.podcastPage(
+    browseId: String,
+    setLogin: Boolean = false,
+): PodcastPage? = parse(browse(YouTubeClient.WEB_REMIX, browseId = browseId, setLogin = setLogin)) { PageParser.podcastPage(it, browseId) }
+
 private suspend fun <T> parse(
     response: HttpResponse,
     block: (JsonObject) -> T,
