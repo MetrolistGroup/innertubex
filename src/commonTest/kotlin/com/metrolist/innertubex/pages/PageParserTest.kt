@@ -111,6 +111,18 @@ class PageParserTest {
         }
 
     @Test
+    fun artistPageFillsItsOwnAlbums() {
+        val page = PageParser.artistPage(json(ARTIST), "UCartist1")!!
+
+        assertEquals("Artist One", page.artist.title)
+        assertEquals("1M", page.subscriberCountText)
+        val albums = page.sections.single().items
+        val album = assertIs<AlbumItem>(albums.single())
+        assertEquals(listOf(ArtistRef("Artist One", "UCartist1")), album.artists)
+        assertEquals(2021, album.year)
+    }
+
+    @Test
     fun albumFillsTrackArtistsAlbumAndArtwork() {
         val page = PageParser.albumPage(json(ALBUM), "MPREbalbum1")!!
 
@@ -304,6 +316,18 @@ class PageParserTest {
               "contents":[{"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Quick picks"}]}}},"contents":[$SONG_ROW]}}],
               "continuations":[{"nextContinuationData":{"continuation":"sections-next-2"}}]
             }}}
+            """.trimIndent()
+
+        val ARTIST =
+            """
+            {"header":{"musicImmersiveHeaderRenderer":{"title":{"runs":[{"text":"Artist One"}]},
+              "subscriptionButton":{"subscribeButtonRenderer":{"subscriberCountText":{"runs":[{"text":"1M"}]}}}}},
+             "contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+              {"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Albums"}]}}},
+                "contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Album One"}]},
+                  "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"2021"}]},
+                  "navigationEndpoint":${browse("MPREbalbum1", "MUSIC_PAGE_TYPE_ALBUM")}}}]}}
+            ]}}}}]}}}
             """.trimIndent()
 
         val ALBUM =

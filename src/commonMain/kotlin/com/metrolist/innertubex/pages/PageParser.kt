@@ -29,13 +29,20 @@ internal object PageParser {
     ): ArtistPage? {
         val header = header(root) ?: return null
         val title = header["title"].text() ?: return null
+        val self = listOf(ArtistRef(title, browseId))
         return ArtistPage(
             artist = ArtistItem(browseId, title, thumbnailOf(header)),
             description = descriptionOf(header) ?: root.findObject("musicDescriptionShelfRenderer")?.get("description").text(),
             subscriberCountText =
                 header.findObject("subscribeButtonRenderer")?.get("subscriberCountText").text()
                     ?: header["monthlyListenerCount"].text(),
-            sections = sections(root),
+            // Album cards on an artist's own page leave the artist out.
+            sections =
+                sections(root).map { section ->
+                    section.copy(
+                        items = section.items.map { if (it is AlbumItem && it.artists.isEmpty()) it.copy(artists = self) else it },
+                    )
+                },
         )
     }
 
