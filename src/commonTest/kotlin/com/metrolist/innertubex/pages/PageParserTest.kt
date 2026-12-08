@@ -233,6 +233,15 @@ class PageParserTest {
         assertEquals(listOf(ArtistRef("Byline Artist", null)), second.artists)
         assertEquals(AlbumRef("Byline Album", "MPREbbyline"), second.album)
         assertEquals(3723, second.durationSeconds)
+
+        val podcastQueue = NEXT.replace(ARTIST_ENDPOINT, browse("MPSPshow", "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"))
+        assertEquals(
+            listOf("queue1", "queue2"),
+            PageParser
+                .watchQueue(json(podcastQueue))
+                .items.items
+                .map { it.id },
+        )
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
@@ -247,6 +256,10 @@ class PageParserTest {
         ) =
             """{"browseEndpoint":{"browseId":"$id","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"$pageType"}}}}"""
 
+        val ARTIST_ENDPOINT = browse("UCartist1", "MUSIC_PAGE_TYPE_ARTIST")
+
+        val ALBUM_ENDPOINT = browse("MPREbalbum1", "MUSIC_PAGE_TYPE_ALBUM")
+
         val SONG_ROW =
             """
             {"musicResponsiveListItemRenderer":{
@@ -254,14 +267,8 @@ class PageParserTest {
               "badges":[{"musicInlineBadgeRenderer":{"icon":{"iconType":"MUSIC_EXPLICIT_BADGE"}}}],
               "flexColumns":[
                 {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Song One","navigationEndpoint":{"watchEndpoint":{"videoId":"song1video","watchEndpointMusicSupportedConfigs":{"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}}}]}}},
-                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist One","navigationEndpoint":${browse(
-                "UCartist1",
-                "MUSIC_PAGE_TYPE_ARTIST",
-            )}}]}}},
-                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album One","navigationEndpoint":${browse(
-                "MPREbalbum1",
-                "MUSIC_PAGE_TYPE_ALBUM",
-            )}}]}}}
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist One","navigationEndpoint":$ARTIST_ENDPOINT}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Album One","navigationEndpoint":$ALBUM_ENDPOINT}]}}}
               ],
               "fixedColumns":[{"musicResponsiveListItemFixedColumnRenderer":{"text":{"runs":[{"text":"3:45"}]}}}],
               "playlistItemData":{"videoId":"song1video"}
@@ -277,16 +284,10 @@ class PageParserTest {
                 "contents":[
                   $SONG_ROW,
                   {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Album One"}]},"thumbnailRenderer":$THUMBNAILS,
-                    "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"Artist One","navigationEndpoint":${browse(
-                "UCartist1",
-                "MUSIC_PAGE_TYPE_ARTIST",
-            )}},{"text":" • "},{"text":"2021"}]},
-                    "navigationEndpoint":${browse("MPREbalbum1", "MUSIC_PAGE_TYPE_ALBUM")},
+                    "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"Artist One","navigationEndpoint":$ARTIST_ENDPOINT},{"text":" • "},{"text":"2021"}]},
+                    "navigationEndpoint":$ALBUM_ENDPOINT,
                     "thumbnailOverlay":{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchPlaylistEndpoint":{"playlistId":"OLAK5uy_album1"}}}}}}}},
-                  {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Artist One"}]},"navigationEndpoint":${browse(
-                "UCartist1",
-                "MUSIC_PAGE_TYPE_ARTIST",
-            )}}},
+                  {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Artist One"}]},"navigationEndpoint":$ARTIST_ENDPOINT}},
                   {"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Mix"}]},"navigationEndpoint":${browse(
                 "VLPLmix",
                 "MUSIC_PAGE_TYPE_PLAYLIST",
@@ -326,7 +327,7 @@ class PageParserTest {
               {"musicCarouselShelfRenderer":{"header":{"musicCarouselShelfBasicHeaderRenderer":{"title":{"runs":[{"text":"Albums"}]}}},
                 "contents":[{"musicTwoRowItemRenderer":{"title":{"runs":[{"text":"Album One"}]},
                   "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"2021"}]},
-                  "navigationEndpoint":${browse("MPREbalbum1", "MUSIC_PAGE_TYPE_ALBUM")}}}]}}
+                  "navigationEndpoint":$ALBUM_ENDPOINT}}]}}
             ]}}}}]}}}
             """.trimIndent()
 
@@ -336,7 +337,7 @@ class PageParserTest {
               "tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"musicResponsiveHeaderRenderer":{
                 "title":{"runs":[{"text":"Album One"}]},
                 "thumbnail":{"musicThumbnailRenderer":{"thumbnail":{"thumbnails":[{"url":"https://example.invalid/album.jpg"}]}}},
-                "straplineTextOne":{"runs":[{"text":"Artist One","navigationEndpoint":${browse("UCartist1", "MUSIC_PAGE_TYPE_ARTIST")}}]},
+                "straplineTextOne":{"runs":[{"text":"Artist One","navigationEndpoint":$ARTIST_ENDPOINT}]},
                 "subtitle":{"runs":[{"text":"Album"},{"text":" • "},{"text":"2021"}]},
                 "description":{"musicDescriptionShelfRenderer":{"description":{"runs":[{"text":"About the album"}]}}},
                 "buttons":[{"musicPlayButtonRenderer":{"playNavigationEndpoint":{"watchEndpoint":{"videoId":"track1","playlistId":"OLAK5uy_album1"}}}}]
@@ -405,7 +406,7 @@ class PageParserTest {
             """
             {"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
               {"musicCardShelfRenderer":{"header":{"musicCardShelfHeaderBasicRenderer":{"title":{"runs":[{"text":"Top result"}]}}},
-                "title":{"runs":[{"text":"Artist One","navigationEndpoint":${browse("UCartist1", "MUSIC_PAGE_TYPE_ARTIST")}}]},
+                "title":{"runs":[{"text":"Artist One","navigationEndpoint":$ARTIST_ENDPOINT}]},
                 "contents":[$SONG_ROW]}},
               {"itemSectionRenderer":{"contents":[$SONG_ROW]}},
               {"itemSectionRenderer":{"contents":[{"musicResponsiveListItemRenderer":{
@@ -429,10 +430,7 @@ class PageParserTest {
               {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{
                 "contents":[
                   {"playlistPanelVideoRenderer":{"videoId":"queue1","title":{"runs":[{"text":"First"}]},
-                    "longBylineText":{"runs":[{"text":"Artist One","navigationEndpoint":${browse(
-                "UCartist1",
-                "MUSIC_PAGE_TYPE_ARTIST",
-            )}}]},"lengthText":{"runs":[{"text":"3:45"}]}}},
+                    "longBylineText":{"runs":[{"text":"Artist One","navigationEndpoint":$ARTIST_ENDPOINT}]},"lengthText":{"runs":[{"text":"3:45"}]}}},
                   {"unplayableRenderer":{}},
                   {"playlistPanelVideoWrapperRenderer":{"primaryRenderer":{"playlistPanelVideoRenderer":{"videoId":"queue2","selected":true,
                     "title":{"runs":[{"text":"Second"}]},
