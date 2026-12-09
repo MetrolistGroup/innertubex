@@ -3,13 +3,14 @@ package com.metrolist.innertubex.pages
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.bodyAsJsonObjectLimited
 import com.metrolist.innertubex.models.YouTubeClient
-import com.metrolist.innertubex.models.YouTubeDataPage
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** YouTube Music search filters, passed as the search `params`. */
 public enum class SearchFilter(
@@ -41,9 +42,17 @@ public suspend fun InnerTube.charts(params: String? = null): BrowsePage = browse
 public suspend fun InnerTube.moodsAndGenres(): BrowsePage = browsePage("FEmusic_moods_and_genres")
 
 public suspend fun InnerTube.moreSections(
-    continuation: String,
+    continuation: PageContinuation,
     setLogin: Boolean = false,
-): BrowsePage = parse(PageParser::browsePage) { browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin) }
+): BrowsePage =
+    parse(PageParser::browsePage, continuation) {
+        browse(
+            YouTubeClient.WEB_REMIX,
+            continuation = continuation.token,
+            setLogin = setLogin,
+            requestVisitorData = continuation.visitorData,
+        )
+    }
 
 public suspend fun InnerTube.artistPage(browseId: String): ArtistPage? =
     parse({ PageParser.artistPage(it, browseId) }) { browse(YouTubeClient.WEB_REMIX, browseId = browseId) }
@@ -69,26 +78,32 @@ public suspend fun InnerTube.podcastPage(
     }
 
 public suspend fun InnerTube.moreItems(
-    continuation: String,
+    continuation: PageContinuation,
     setLogin: Boolean = false,
-): YouTubeDataPage<YTItem> =
-    parse(PageParser::itemsPage) {
-        browse(YouTubeClient.WEB_REMIX, continuation = continuation, setLogin = setLogin)
+): ItemsPage<YTItem> =
+    parse(PageParser::itemsPage, continuation) {
+        browse(
+            YouTubeClient.WEB_REMIX,
+            continuation = continuation.token,
+            setLogin = setLogin,
+            requestVisitorData = continuation.visitorData,
+        )
     }
 
 public suspend fun InnerTube.moreEpisodes(
-    continuation: String,
+    continuation: PageContinuation,
     setLogin: Boolean = false,
-): YouTubeDataPage<EpisodeItem> =
-    moreItems(continuation, setLogin).let { YouTubeDataPage(it.items.filterIsInstance<EpisodeItem>(), it.continuation) }
+): ItemsPage<EpisodeItem> = moreItems(continuation, setLogin).let { ItemsPage(it.items.filterIsInstance<EpisodeItem>(), it.continuation) }
 
 public suspend fun InnerTube.searchPage(
     query: String,
     filter: SearchFilter? = null,
 ): SearchPage = parse(PageParser::searchPage) { search(YouTubeClient.WEB_REMIX, query = query, params = filter?.params) }
 
-public suspend fun InnerTube.moreSearchResults(continuation: String): YouTubeDataPage<YTItem> =
-    parse(PageParser::itemsPage) { search(YouTubeClient.WEB_REMIX, continuation = continuation) }
+public suspend fun InnerTube.moreSearchResults(continuation: PageContinuation): ItemsPage<YTItem> =
+    parse(PageParser::itemsPage, continuation) {
+        search(YouTubeClient.WEB_REMIX, continuation = continuation.token, requestVisitorData = continuation.visitorData)
+    }
 
 public suspend fun InnerTube.watchQueue(
     videoId: String? = null,
@@ -100,10 +115,17 @@ public suspend fun InnerTube.watchQueue(
 }
 
 public suspend fun InnerTube.moreQueue(
-    continuation: String,
+    continuation: PageContinuation,
     playlistId: String? = null,
-): YouTubeDataPage<SongItem> =
-    parse(PageParser::watchQueue) { next(YouTubeClient.WEB_REMIX, playlistId = playlistId, continuation = continuation) }.items
+): ItemsPage<SongItem> =
+    parse(PageParser::watchQueue, continuation) {
+        next(
+            YouTubeClient.WEB_REMIX,
+            playlistId = playlistId,
+            continuation = continuation.token,
+            requestVisitorData = continuation.visitorData,
+        )
+    }.items
 
 /**
  * Emits every page until the list ends. YouTube sometimes repeats the last token instead of
@@ -114,9 +136,9 @@ public suspend fun InnerTube.moreQueue(
  * ```
  */
 public fun <T> continuationFlow(
-    first: YouTubeDataPage<T>,
+    first: ItemsPage<T>,
     maxPages: Int = 100,
-    next: suspend (continuation: String) -> YouTubeDataPage<T>,
+    next: suspend (continuation: PageContinuation) -> ItemsPage<T>,
 ): Flow<List<T>> =
     flow {
         require(maxPages > 0) { "maxPages must be positive" }
@@ -126,20 +148,29 @@ public fun <T> continuationFlow(
         while (true) {
             emit(page.items)
             val token = page.continuation ?: break
-            if (!seen.add(token) || pages >= maxPages) break
+            if (!seen.add(token.token) || pages >= maxPages) break
             page = next(token)
             pages++
         }
     }
 
-// Continuation tokens only work with the visitor ID of the first page, so make sure the session has one.
+// Keep a continuation response on its original visitor when YouTube omits responseContext.
 private suspend fun <T> InnerTube.parse(
     block: (JsonObject) -> T,
+    continuation: PageContinuation? = null,
     request: suspend InnerTube.() -> HttpResponse,
 ): T {
-    fetchFreshVisitorData(sessionSnapshot())
+    if (continuation == null) fetchFreshVisitorData(sessionSnapshot())
     val response = request()
-    return withContext(Dispatchers.Default) { block(response.bodyAsJsonObjectLimited(MAX_PAGE_BYTES)) }
+    return withContext(Dispatchers.Default) {
+        val root = response.bodyAsJsonObjectLimited(MAX_PAGE_BYTES)
+        val context = root["responseContext"] as? JsonObject
+        val visitor =
+            (context?.get("visitorData") as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf(String::isNotBlank)
+                ?: continuation?.visitorData
+        val contextWithVisitor = context.orEmpty() + listOfNotNull(visitor?.let { "visitorData" to JsonPrimitive(it) })
+        block(JsonObject(root + ("responseContext" to JsonObject(contextWithVisitor))))
+    }
 }
 
 private const val MAX_PAGE_BYTES = 4 * 1024 * 1024

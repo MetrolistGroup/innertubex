@@ -1,7 +1,6 @@
 package com.metrolist.innertubex.pages
 
 import com.metrolist.innertubex.InnerTube
-import com.metrolist.innertubex.models.YouTubeDataPage
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -28,7 +27,7 @@ class PageParserTest {
         val page = PageParser.browsePage(json(HOME))
 
         assertEquals(listOf(BrowseLink("FEmusic_home", "Relax", params = "chip-params")), page.chips)
-        assertEquals("sections-next", page.continuation)
+        assertEquals(PageContinuation("sections-next"), page.continuation)
         val section = page.sections.single()
         assertEquals("Quick picks", section.title)
         assertEquals(BrowseLink("FEmusic_more", "Quick picks"), section.more)
@@ -70,7 +69,7 @@ class PageParserTest {
         val page = PageParser.browsePage(json(SECTION_CONTINUATION))
 
         assertEquals("Quick picks", page.sections.single().title)
-        assertEquals("sections-next-2", page.continuation)
+        assertEquals(PageContinuation("sections-next-2"), page.continuation)
     }
 
     @Test
@@ -103,11 +102,16 @@ class PageParserTest {
                     install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
                 }
 
-            val page = InnerTube(client, retryDelay = {}).home()
-
-            assertTrue(body.contains("\"browseId\":\"FEmusic_home\""))
-            assertTrue(body.contains("WEB_REMIX"))
-            assertEquals("Quick picks", page.sections.single().title)
+            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "synthetic-visitor" }
+            try {
+                val page = innerTube.home()
+                assertTrue(body.contains("\"browseId\":\"FEmusic_home\""))
+                assertTrue(body.contains("WEB_REMIX"))
+                assertEquals("Quick picks", page.sections.single().title)
+            } finally {
+                innerTube.close()
+                client.close()
+            }
         }
 
     @Test
@@ -147,7 +151,7 @@ class PageParserTest {
         assertEquals("My list", page.playlist.title)
         assertEquals(ArtistRef("Owner", "UCowner"), page.playlist.author)
         assertEquals("2 songs", page.countText)
-        assertEquals("playlist-next", page.items.continuation)
+        assertEquals(PageContinuation("playlist-next"), page.items.continuation)
         val song = assertIs<SongItem>(page.items.items.single())
         assertEquals("set-1", song.playlistSetVideoId)
         assertEquals(listOf(ArtistRef("Unlinked Artist", null)), song.artists)
@@ -158,7 +162,7 @@ class PageParserTest {
         val page = PageParser.podcastPage(json(PODCAST), "MPSPPLshow")!!
 
         assertEquals(ArtistRef("Host", "UChost"), page.podcast.author)
-        assertEquals("shelf-next", page.episodes.continuation)
+        assertEquals(PageContinuation("shelf-next"), page.episodes.continuation)
         val episode = page.episodes.items.single()
         assertEquals("episode1", episode.id)
         assertEquals("MPSPPLshow", episode.podcastId)
@@ -178,11 +182,11 @@ class PageParserTest {
     fun itemContinuationsInBothFormats() {
         val legacy = PageParser.itemsPage(json(SHELF_CONTINUATION))
         assertEquals(listOf("song1video"), legacy.items.map { it.id })
-        assertEquals("legacy-next", legacy.continuation)
+        assertEquals(PageContinuation("legacy-next"), legacy.continuation)
 
         val appended = PageParser.itemsPage(json(APPEND_CONTINUATION))
         assertEquals(listOf("song1video"), appended.items.map { it.id })
-        assertEquals("append-next", appended.continuation)
+        assertEquals(PageContinuation("append-next"), appended.continuation)
 
         assertEquals(emptyList(), PageParser.itemsPage(json("{}")).items)
     }
@@ -192,14 +196,23 @@ class PageParserTest {
         runBlocking {
             val requested = mutableListOf<String>()
             val pages =
-                continuationFlow(YouTubeDataPage(listOf(1), "a")) { token ->
-                    requested += token
-                    if (token == "a") YouTubeDataPage(listOf(2), "b") else YouTubeDataPage(listOf(3), "a")
+                continuationFlow(ItemsPage(listOf(1), PageContinuation("a", "visitor-a"))) { cursor ->
+                    requested += cursor.token
+                    if (cursor.token ==
+                        "a"
+                    ) {
+                        ItemsPage(listOf(2), PageContinuation("b"))
+                    } else {
+                        ItemsPage(listOf(3), PageContinuation("a", "visitor-b"))
+                    }
                 }.toList()
 
             assertEquals(listOf(listOf(1), listOf(2), listOf(3)), pages)
             assertEquals(listOf("a", "b"), requested)
-            assertEquals(1, continuationFlow(YouTubeDataPage(listOf(1), "a"), maxPages = 1) { error("not called") }.toList().size)
+            assertEquals(
+                1,
+                continuationFlow(ItemsPage(listOf(1), PageContinuation("a")), maxPages = 1) { error("not called") }.toList().size,
+            )
         }
 
     @Test
@@ -216,7 +229,7 @@ class PageParserTest {
         assertEquals(338, (rows.items[1] as SongItem).durationSeconds)
 
         val filtered = PageParser.searchPage(json(FILTERED_SEARCH))
-        assertEquals("search-next", filtered.continuation)
+        assertEquals(PageContinuation("search-next"), filtered.continuation)
         assertEquals(listOf("song1video"), filtered.items.map { it.id })
     }
 
@@ -226,7 +239,7 @@ class PageParserTest {
 
         assertEquals(listOf("queue1", "queue2"), queue.items.items.map { it.id })
         assertEquals(1, queue.currentIndex)
-        assertEquals("radio-next", queue.items.continuation)
+        assertEquals(PageContinuation("radio-next"), queue.items.continuation)
         assertEquals("MPLYlyrics", queue.lyricsBrowseId)
         assertEquals("MPTRtrelated", queue.relatedBrowseId)
         val second = queue.items.items[1]
@@ -242,6 +255,94 @@ class PageParserTest {
                 .items.items
                 .map { it.id },
         )
+    }
+
+    @Test
+    fun searchKeepsContinuationWhenAllRowsAreUnknown() {
+        val filtered = FILTERED_SEARCH.replace(SONG_ROW, "{\"unknownRenderer\":{}}")
+        val page = PageParser.searchPage(json(filtered))
+
+        assertTrue(page.sections.isEmpty())
+        assertEquals(PageContinuation("search-next"), page.continuation)
+        // Two empty shelves still have ambiguous continuation sources.
+        val ambiguous = """{"contents":[${json(filtered)},${json(filtered)}]}"""
+        assertNull(PageParser.searchPage(json(ambiguous)).continuation)
+    }
+
+    @Test
+    fun emptyBrowseShelvesAndItemPagesKeepTheirContinuation() {
+        val emptyShelf = FILTERED_SEARCH.replace(SONG_ROW, "{\"unknownRenderer\":{}}")
+        val page = PageParser.browsePage(json(emptyShelf))
+        assertTrue(
+            page.sections
+                .single()
+                .items
+                .isEmpty(),
+        )
+        assertEquals(PageContinuation("search-next"), page.sections.single().continuation)
+
+        val emptyAppend = PageParser.itemsPage(json(APPEND_CONTINUATION.replace(SONG_ROW, "{\"unknownRenderer\":{}}")))
+        assertTrue(emptyAppend.items.isEmpty())
+        assertEquals(PageContinuation("append-next"), emptyAppend.continuation)
+    }
+
+    @Test
+    fun queueSelectionKeepsDuplicateOccurrenceAfterSkippedRows() {
+        val duplicate = NEXT.replace("queue2", "queue1")
+        val queue = PageParser.watchQueue(json(duplicate))
+
+        assertEquals(listOf("queue1", "queue1"), queue.items.items.map { it.id })
+        assertEquals(1, queue.currentIndex)
+        assertNull(PageParser.watchQueue(json(duplicate.replace("\"selected\":true", "\"selected\":false"))).currentIndex)
+        // A selected renderer without a title is skipped, including when its ID matches another row.
+        val unplayable = duplicate.replace("\"text\":\"Second\"", "\"text\":\"\"")
+        assertNull(PageParser.watchQueue(json(unplayable)).currentIndex)
+    }
+
+    @Test
+    fun episodeVideoTypeClassifiesResponsiveAndTwoRowItems() {
+        val episode = SONG_ROW.replace("MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_PODCAST_EPISODE")
+        val responsive = PageParser.itemsPage(json(SHELF_CONTINUATION.replace(SONG_ROW, episode)))
+        assertIs<EpisodeItem>(responsive.items.single())
+
+        val twoRow = """{"musicTwoRowItemRenderer":{
+          "title":{"runs":[{"text":"Episode"}]},
+          "navigationEndpoint":${browse("UCauthor", "MUSIC_PAGE_TYPE_ARTIST")},
+          "overlay":{"musicItemThumbnailOverlayRenderer":{"content":{"musicPlayButtonRenderer":{
+            "playNavigationEndpoint":{"watchEndpoint":{"videoId":"episode","watchEndpointMusicSupportedConfigs":{
+              "watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_PODCAST_EPISODE"}}}}
+          }}}}
+        }}"""
+        val result = PageParser.itemsPage(json(SHELF_CONTINUATION.replace(SONG_ROW, twoRow)))
+        assertEquals("episode", assertIs<EpisodeItem>(result.items.single()).id)
+    }
+
+    @Test
+    fun albumKeepsTrackShelfContinuationAndResponseVisitor() {
+        val album =
+            ALBUM.replace(
+                "\"musicShelfRenderer\":{",
+                "\"musicShelfRenderer\":{\"continuations\":[{\"nextContinuationData\":{\"continuation\":\"album-next\"}}],",
+            )
+        val root = json(album) + ("responseContext" to json("""{"visitorData":"album-visitor"}"""))
+        val page = PageParser.albumPage(JsonObject(root), "MPREbalbum1")!!
+
+        assertEquals(PageContinuation("album-next", "album-visitor"), page.songsContinuation)
+        assertEquals(listOf("track1"), page.songs.map { it.id })
+    }
+
+    @Test
+    fun reloadContinuationsAreNotForwardPageTokens() {
+        val reload = SHELF_CONTINUATION.replace("nextContinuationData", "reloadContinuationData")
+        assertNull(PageParser.itemsPage(json(reload)).continuation)
+        val mixed =
+            reload.replace(
+                "\"continuations\":[",
+                "\"continuations\":[{\"nextContinuationData\":{\"continuation\":\"forward\"}},",
+            )
+        assertEquals(PageContinuation("forward"), PageParser.itemsPage(json(mixed)).continuation)
+        val queue = NEXT.replace("nextRadioContinuationData", "reloadContinuationData")
+        assertNull(PageParser.watchQueue(json(queue)).items.continuation)
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject

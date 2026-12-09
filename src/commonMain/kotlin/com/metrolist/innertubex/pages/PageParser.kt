@@ -1,6 +1,5 @@
 package com.metrolist.innertubex.pages
 
-import com.metrolist.innertubex.models.YouTubeDataPage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -19,7 +18,7 @@ internal object PageParser {
             title = header(root)?.get("title").text(),
             chips = root.findObjects("chipCloudChipRenderer").mapNotNull(::browseLink),
             sections = sections(root),
-            continuation = continuationIn(sectionList),
+            continuation = cursor(continuationIn(sectionList), root),
         )
     }
 
@@ -70,9 +69,9 @@ internal object PageParser {
             )
         val shelves = shelves(root)
         val main = shelves.firstOrNull { it.first in LIST_SHELVES }
+        val mainSection = main?.let { section(it, root) }
         val songs =
-            main
-                ?.let(::section)
+            mainSection
                 ?.items
                 .orEmpty()
                 .filterIsInstance<SongItem>()
@@ -88,7 +87,8 @@ internal object PageParser {
             type = subtitle.firstOrNull().s("text")?.trim(),
             description = descriptionOf(header),
             songs = songs,
-            sections = (shelves - setOfNotNull(main)).map(::section).filter { it.items.isNotEmpty() },
+            sections = (shelves - setOfNotNull(main)).map { section(it, root) }.filter { it.items.isNotEmpty() || it.continuation != null },
+            songsContinuation = mainSection?.continuation,
         )
     }
 
@@ -100,7 +100,7 @@ internal object PageParser {
         val title = header["title"].text() ?: return null
         val shelves = shelves(root)
         val mainShelf = shelves.firstOrNull { it.first in LIST_SHELVES }
-        val main = mainShelf?.let(::section)
+        val main = mainShelf?.let { section(it, root) }
         return PlaylistPage(
             playlist =
                 PlaylistItem(
@@ -112,8 +112,12 @@ internal object PageParser {
                 ),
             description = descriptionOf(header),
             countText = header["secondSubtitle"].text(),
-            items = YouTubeDataPage(main?.items.orEmpty(), main?.continuation),
-            sections = (shelves - setOfNotNull(mainShelf)).map(::section).filter { it.items.isNotEmpty() },
+            items = ItemsPage(main?.items.orEmpty(), main?.continuation),
+            sections =
+                (shelves - setOfNotNull(mainShelf)).map { section(it, root) }.filter {
+                    it.items.isNotEmpty() ||
+                        it.continuation != null
+                },
         )
     }
 
@@ -126,12 +130,12 @@ internal object PageParser {
         val author =
             linkedRefs(header["straplineTextOne"].runs()).firstOrNull()
                 ?: header["straplineTextOne"].text()?.let { ArtistRef(it, null) }
-        val main = shelves(root).firstOrNull { it.first in LIST_SHELVES }?.let(::section)
+        val main = shelves(root).firstOrNull { it.first in LIST_SHELVES }?.let { section(it, root) }
         return PodcastPage(
             podcast = PodcastItem(browseId, title, thumbnailOf(header), author),
             description = descriptionOf(header),
             episodes =
-                YouTubeDataPage(
+                ItemsPage(
                     main
                         ?.items
                         .orEmpty()
@@ -145,7 +149,7 @@ internal object PageParser {
     fun searchPage(root: JsonObject): SearchPage {
         val shelves =
             shelves(root).map { shelf ->
-                section(shelf).let { if (shelf.first == "musicCardShelfRenderer") linkedArtistsOnly(it) else it }
+                section(shelf, root).let { if (shelf.first == "musicCardShelfRenderer") linkedArtistsOnly(it) else it }
             }
         // Unfiltered results come as one itemSectionRenderer per row.
         val rows =
@@ -153,7 +157,7 @@ internal object PageParser {
                 renderer["contents"].arr().orEmpty().mapNotNull { item(it.obj()) }
             }
         val sections = (shelves + linkedArtistsOnly(Section(null, rows))).filter { it.items.isNotEmpty() }
-        return SearchPage(sections, sections.singleOrNull()?.continuation)
+        return SearchPage(sections, shelves.singleOrNull()?.continuation.takeIf { rows.isEmpty() })
     }
 
     // Unfiltered rows start with an unlinked type label ("Song • 5:38"), so a plain-text artist there is a guess.
@@ -165,12 +169,12 @@ internal object PageParser {
                 },
         )
 
-    fun itemsPage(root: JsonObject): YouTubeDataPage<YTItem> {
+    fun itemsPage(root: JsonObject): ItemsPage<YTItem> {
         root["onResponseReceivedActions"].findObject("appendContinuationItemsAction")?.get("continuationItems").arr()?.let {
-            return YouTubeDataPage(it.mapNotNull { element -> item(element.obj()) }, continuationAtEnd(it))
+            return ItemsPage(it.mapNotNull { element -> item(element.obj()) }, cursor(continuationAtEnd(it), root))
         }
-        val shelf = shelves(root).firstOrNull()?.let(::section) ?: return YouTubeDataPage(emptyList(), null)
-        return YouTubeDataPage(shelf.items, shelf.continuation)
+        val shelf = shelves(root).firstOrNull()?.let { section(it, root) } ?: return ItemsPage(emptyList(), null)
+        return ItemsPage(shelf.items, shelf.continuation)
     }
 
     fun watchQueue(root: JsonObject): WatchQueue {
@@ -178,15 +182,20 @@ internal object PageParser {
             root.o("continuationContents")?.o("playlistPanelContinuation")
                 ?: root.findObject("playlistPanelRenderer")
         val contents = panel?.get("contents").arr().orEmpty()
-        val songs = contents.mapNotNull { item(it.obj()) as? SongItem }
-        val selectedId =
-            contents
-                .mapNotNull { it.findObject("playlistPanelVideoRenderer") }
-                .firstOrNull { it["selected"]?.bool() == true }
-                .s("videoId")
+        var currentIndex: Int? = null
+        val songs =
+            buildList {
+                for (raw in contents) {
+                    val song = item(raw.obj()) as? SongItem ?: continue
+                    if (currentIndex == null && raw.findObject("playlistPanelVideoRenderer")?.get("selected")?.bool() == true) {
+                        currentIndex = size
+                    }
+                    add(song)
+                }
+            }
         return WatchQueue(
-            items = YouTubeDataPage(songs, continuationIn(panel)),
-            currentIndex = selectedId?.let { id -> songs.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
+            items = ItemsPage(songs, cursor(continuationIn(panel), root)),
+            currentIndex = currentIndex,
             lyricsBrowseId = root.findString("browseId") { it.startsWith("MPLY") },
             relatedBrowseId = root.findString("browseId") { it.startsWith("MPTR") },
         )
@@ -208,11 +217,18 @@ internal object PageParser {
 
     private val SKIPPED_KEYS = setOf("responseContext", "frameworkUpdates", "microformat", "menu", "trackingParams")
 
-    private fun sections(root: JsonObject): List<Section> = shelves(root).map(::section).filter { it.items.isNotEmpty() }
+    private fun sections(root: JsonObject): List<Section> =
+        shelves(root).map { section(it, root) }.filter {
+            it.items.isNotEmpty() ||
+                it.continuation != null
+        }
 
     private fun shelves(root: JsonElement): List<Pair<String, JsonObject>> = root.findObjects(SHELVES, SKIPPED_KEYS)
 
-    private fun section(shelf: Pair<String, JsonObject>): Section {
+    private fun section(
+        shelf: Pair<String, JsonObject>,
+        root: JsonObject,
+    ): Section {
         val (key, renderer) = shelf
         val header = renderer.o("header")
         // A top result card has its own title, so check the header first.
@@ -229,23 +245,23 @@ internal object PageParser {
             title = title,
             items = if (key == "musicCardShelfRenderer") listOfNotNull(listItem(renderer)) + items else items,
             more = more,
-            continuation = continuationIn(renderer),
+            continuation = cursor(continuationIn(renderer), root),
         )
     }
 
     private fun continuationIn(container: JsonObject?): String? {
         container ?: return null
         container["continuations"].arr()?.forEach { entry ->
-            entry.obj()?.values?.forEach { data ->
-                data
-                    .obj()
-                    .s("continuation")
-                    ?.takeIf(String::isNotBlank)
-                    ?.let { return it }
-            }
+            val data = entry.o("nextContinuationData") ?: entry.o("nextRadioContinuationData")
+            data.s("continuation")?.takeIf(String::isNotBlank)?.let { return it }
         }
         return continuationAtEnd((container["contents"] ?: container["items"]).arr())
     }
+
+    private fun cursor(
+        token: String?,
+        root: JsonObject,
+    ): PageContinuation? = token?.let { PageContinuation(it, root.o("responseContext").s("visitorData")?.takeIf(String::isNotBlank)) }
 
     private fun continuationAtEnd(items: JsonArray?): String? =
         items
@@ -294,6 +310,7 @@ internal object PageParser {
         val thumbnail = thumbnailOf(renderer)
         val browseId = endpoint.browseId()
         val pageType = endpoint.pageType()
+        val musicVideoType = listOf(endpoint, titleEndpoint, playEndpoint).firstNotNullOfOrNull { it.findString("musicVideoType") }
         val videoId =
             renderer.s("videoId")
                 ?: renderer.o("playlistItemData").s("videoId")
@@ -308,7 +325,7 @@ internal object PageParser {
                 renderer.o("playlistItemData").s("playlistSetVideoId")
                     ?: renderer.s("playlistSetVideoId")
                     ?: endpoint.watch().s("playlistSetVideoId")
-            if (!queue && (browseId.isEpisode(pageType) || meta.podcast != null)) {
+            if (!queue && (musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" || browseId.isEpisode(pageType) || meta.podcast != null)) {
                 return EpisodeItem(
                     id = videoId,
                     title = title,
@@ -328,7 +345,7 @@ internal object PageParser {
                 durationSeconds = duration,
                 explicit = hasExplicitBadge(renderer),
                 playlistSetVideoId = setVideoId,
-                musicVideoType = (endpoint ?: titleEndpoint ?: playEndpoint).findString("musicVideoType"),
+                musicVideoType = musicVideoType,
             )
         }
 

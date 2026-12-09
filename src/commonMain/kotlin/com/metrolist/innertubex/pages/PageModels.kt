@@ -1,6 +1,17 @@
 package com.metrolist.innertubex.pages
 
-import com.metrolist.innertubex.models.YouTubeDataPage
+/** The next-page token and its response visitor. Pass it back using the same InnerTube session. */
+public data class PageContinuation(
+    val token: String,
+    val visitorData: String? = null,
+) {
+    override fun toString(): String = "PageContinuation(token=<redacted>, visitorData=<redacted>)"
+}
+
+public data class ItemsPage<T>(
+    val items: List<T>,
+    val continuation: PageContinuation? = null,
+)
 
 /** [id] is null when the name isn't linked. */
 public data class ArtistRef(
@@ -94,14 +105,14 @@ public data class Section(
     val title: String?,
     val items: List<YTItem>,
     val more: BrowseLink? = null,
-    val continuation: String? = null,
+    val continuation: PageContinuation? = null,
 )
 
 public data class BrowsePage(
     val title: String?,
     val chips: List<BrowseLink>,
     val sections: List<Section>,
-    val continuation: String?,
+    val continuation: PageContinuation?,
 )
 
 public data class ArtistPage(
@@ -117,31 +128,32 @@ public data class AlbumPage(
     val description: String?,
     val songs: List<SongItem>,
     val sections: List<Section>,
+    val songsContinuation: PageContinuation? = null,
 )
 
 public data class PlaylistPage(
     val playlist: PlaylistItem,
     val description: String?,
     val countText: String?,
-    val items: YouTubeDataPage<YTItem>,
+    val items: ItemsPage<YTItem>,
     val sections: List<Section>,
 )
 
 public data class PodcastPage(
     val podcast: PodcastItem,
     val description: String?,
-    val episodes: YouTubeDataPage<EpisodeItem>,
+    val episodes: ItemsPage<EpisodeItem>,
 )
 
 public data class SearchPage(
     val sections: List<Section>,
-    val continuation: String?,
+    val continuation: PageContinuation?,
 ) {
     val items: List<YTItem> get() = sections.flatMap { it.items }
 }
 
 public data class WatchQueue(
-    val items: YouTubeDataPage<SongItem>,
+    val items: ItemsPage<SongItem>,
     val currentIndex: Int?,
     val lyricsBrowseId: String?,
     val relatedBrowseId: String?,

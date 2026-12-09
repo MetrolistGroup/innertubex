@@ -4213,19 +4213,22 @@ public final class com/metrolist/innertubex/pages/AlbumItem : com/metrolist/inne
 }
 
 public final class com/metrolist/innertubex/pages/AlbumPage {
-	public fun <init> (Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)V
+	public fun <init> (Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)V
+	public synthetic fun <init> (Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/metrolist/innertubex/pages/AlbumItem;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/util/List;
 	public final fun component5 ()Ljava/util/List;
-	public final fun copy (Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Lcom/metrolist/innertubex/pages/AlbumPage;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/AlbumPage;Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/AlbumPage;
+	public final fun component6 ()Lcom/metrolist/innertubex/pages/PageContinuation;
+	public final fun copy (Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)Lcom/metrolist/innertubex/pages/AlbumPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/AlbumPage;Lcom/metrolist/innertubex/pages/AlbumItem;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/AlbumPage;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getAlbum ()Lcom/metrolist/innertubex/pages/AlbumItem;
 	public final fun getDescription ()Ljava/lang/String;
 	public final fun getSections ()Ljava/util/List;
 	public final fun getSongs ()Ljava/util/List;
+	public final fun getSongsContinuation ()Lcom/metrolist/innertubex/pages/PageContinuation;
 	public final fun getType ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -4313,16 +4316,16 @@ public final class com/metrolist/innertubex/pages/BrowseLink : com/metrolist/inn
 }
 
 public final class com/metrolist/innertubex/pages/BrowsePage {
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Ljava/util/List;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/BrowsePage;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/BrowsePage;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/BrowsePage;
+	public final fun component4 ()Lcom/metrolist/innertubex/pages/PageContinuation;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)Lcom/metrolist/innertubex/pages/BrowsePage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/BrowsePage;Ljava/lang/String;Ljava/util/List;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/BrowsePage;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getChips ()Ljava/util/List;
-	public final fun getContinuation ()Ljava/lang/String;
+	public final fun getContinuation ()Lcom/metrolist/innertubex/pages/PageContinuation;
 	public final fun getSections ()Ljava/util/List;
 	public final fun getTitle ()Ljava/lang/String;
 	public fun hashCode ()I
@@ -4366,20 +4369,20 @@ public final class com/metrolist/innertubex/pages/InnerTubePagesKt {
 	public static synthetic fun browsePage$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun charts (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun charts$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static final fun continuationFlow (Lcom/metrolist/innertubex/models/YouTubeDataPage;ILkotlin/jvm/functions/Function2;)Lkotlinx/coroutines/flow/Flow;
-	public static synthetic fun continuationFlow$default (Lcom/metrolist/innertubex/models/YouTubeDataPage;ILkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public static final fun continuationFlow (Lcom/metrolist/innertubex/pages/ItemsPage;ILkotlin/jvm/functions/Function2;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun continuationFlow$default (Lcom/metrolist/innertubex/pages/ItemsPage;ILkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public static final fun home (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun home$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun moodsAndGenres (Lcom/metrolist/innertubex/InnerTube;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static final fun moreEpisodes (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun moreEpisodes$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static final fun moreItems (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun moreItems$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static final fun moreQueue (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun moreQueue$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
-	public static final fun moreSearchResults (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static final fun moreSections (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
-	public static synthetic fun moreSections$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun moreEpisodes (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun moreEpisodes$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun moreItems (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun moreItems$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun moreQueue (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun moreQueue$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun moreSearchResults (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun moreSections (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun moreSections$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun playlistPage (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun playlistPage$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun podcastPage (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -4388,6 +4391,34 @@ public final class com/metrolist/innertubex/pages/InnerTubePagesKt {
 	public static synthetic fun searchPage$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lcom/metrolist/innertubex/pages/SearchFilter;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun watchQueue (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun watchQueue$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/metrolist/innertubex/pages/ItemsPage {
+	public fun <init> (Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)V
+	public synthetic fun <init> (Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Lcom/metrolist/innertubex/pages/PageContinuation;
+	public final fun copy (Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)Lcom/metrolist/innertubex/pages/ItemsPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/ItemsPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContinuation ()Lcom/metrolist/innertubex/pages/PageContinuation;
+	public final fun getItems ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/pages/PageContinuation {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/PageContinuation;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/PageContinuation;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/PageContinuation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getToken ()Ljava/lang/String;
+	public final fun getVisitorData ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/metrolist/innertubex/pages/PlaylistItem : com/metrolist/innertubex/pages/YTItem {
@@ -4412,18 +4443,18 @@ public final class com/metrolist/innertubex/pages/PlaylistItem : com/metrolist/i
 }
 
 public final class com/metrolist/innertubex/pages/PlaylistPage {
-	public fun <init> (Lcom/metrolist/innertubex/pages/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/YouTubeDataPage;Ljava/util/List;)V
+	public fun <init> (Lcom/metrolist/innertubex/pages/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/util/List;)V
 	public final fun component1 ()Lcom/metrolist/innertubex/pages/PlaylistItem;
 	public final fun component2 ()Ljava/lang/String;
 	public final fun component3 ()Ljava/lang/String;
-	public final fun component4 ()Lcom/metrolist/innertubex/models/YouTubeDataPage;
+	public final fun component4 ()Lcom/metrolist/innertubex/pages/ItemsPage;
 	public final fun component5 ()Ljava/util/List;
-	public final fun copy (Lcom/metrolist/innertubex/pages/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/YouTubeDataPage;Ljava/util/List;)Lcom/metrolist/innertubex/pages/PlaylistPage;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/PlaylistPage;Lcom/metrolist/innertubex/pages/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/models/YouTubeDataPage;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/PlaylistPage;
+	public final fun copy (Lcom/metrolist/innertubex/pages/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/util/List;)Lcom/metrolist/innertubex/pages/PlaylistPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/PlaylistPage;Lcom/metrolist/innertubex/pages/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/PlaylistPage;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCountText ()Ljava/lang/String;
 	public final fun getDescription ()Ljava/lang/String;
-	public final fun getItems ()Lcom/metrolist/innertubex/models/YouTubeDataPage;
+	public final fun getItems ()Lcom/metrolist/innertubex/pages/ItemsPage;
 	public final fun getPlaylist ()Lcom/metrolist/innertubex/pages/PlaylistItem;
 	public final fun getSections ()Ljava/util/List;
 	public fun hashCode ()I
@@ -4449,15 +4480,15 @@ public final class com/metrolist/innertubex/pages/PodcastItem : com/metrolist/in
 }
 
 public final class com/metrolist/innertubex/pages/PodcastPage {
-	public fun <init> (Lcom/metrolist/innertubex/pages/PodcastItem;Ljava/lang/String;Lcom/metrolist/innertubex/models/YouTubeDataPage;)V
+	public fun <init> (Lcom/metrolist/innertubex/pages/PodcastItem;Ljava/lang/String;Lcom/metrolist/innertubex/pages/ItemsPage;)V
 	public final fun component1 ()Lcom/metrolist/innertubex/pages/PodcastItem;
 	public final fun component2 ()Ljava/lang/String;
-	public final fun component3 ()Lcom/metrolist/innertubex/models/YouTubeDataPage;
-	public final fun copy (Lcom/metrolist/innertubex/pages/PodcastItem;Ljava/lang/String;Lcom/metrolist/innertubex/models/YouTubeDataPage;)Lcom/metrolist/innertubex/pages/PodcastPage;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/PodcastPage;Lcom/metrolist/innertubex/pages/PodcastItem;Ljava/lang/String;Lcom/metrolist/innertubex/models/YouTubeDataPage;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/PodcastPage;
+	public final fun component3 ()Lcom/metrolist/innertubex/pages/ItemsPage;
+	public final fun copy (Lcom/metrolist/innertubex/pages/PodcastItem;Ljava/lang/String;Lcom/metrolist/innertubex/pages/ItemsPage;)Lcom/metrolist/innertubex/pages/PodcastPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/PodcastPage;Lcom/metrolist/innertubex/pages/PodcastItem;Ljava/lang/String;Lcom/metrolist/innertubex/pages/ItemsPage;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/PodcastPage;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDescription ()Ljava/lang/String;
-	public final fun getEpisodes ()Lcom/metrolist/innertubex/models/YouTubeDataPage;
+	public final fun getEpisodes ()Lcom/metrolist/innertubex/pages/ItemsPage;
 	public final fun getPodcast ()Lcom/metrolist/innertubex/pages/PodcastItem;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -4480,13 +4511,13 @@ public final class com/metrolist/innertubex/pages/SearchFilter : java/lang/Enum 
 }
 
 public final class com/metrolist/innertubex/pages/SearchPage {
-	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)V
 	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/util/List;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/SearchPage;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/SearchPage;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/SearchPage;
+	public final fun component2 ()Lcom/metrolist/innertubex/pages/PageContinuation;
+	public final fun copy (Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;)Lcom/metrolist/innertubex/pages/SearchPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/SearchPage;Ljava/util/List;Lcom/metrolist/innertubex/pages/PageContinuation;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/SearchPage;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getContinuation ()Ljava/lang/String;
+	public final fun getContinuation ()Lcom/metrolist/innertubex/pages/PageContinuation;
 	public final fun getItems ()Ljava/util/List;
 	public final fun getSections ()Ljava/util/List;
 	public fun hashCode ()I
@@ -4494,16 +4525,16 @@ public final class com/metrolist/innertubex/pages/SearchPage {
 }
 
 public final class com/metrolist/innertubex/pages/Section {
-	public fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Ljava/lang/String;)V
-	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Lcom/metrolist/innertubex/pages/PageContinuation;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Lcom/metrolist/innertubex/pages/PageContinuation;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
 	public final fun component2 ()Ljava/util/List;
 	public final fun component3 ()Lcom/metrolist/innertubex/pages/BrowseLink;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/Section;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/Section;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/Section;
+	public final fun component4 ()Lcom/metrolist/innertubex/pages/PageContinuation;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Lcom/metrolist/innertubex/pages/PageContinuation;)Lcom/metrolist/innertubex/pages/Section;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/Section;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/pages/BrowseLink;Lcom/metrolist/innertubex/pages/PageContinuation;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/Section;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getContinuation ()Ljava/lang/String;
+	public final fun getContinuation ()Lcom/metrolist/innertubex/pages/PageContinuation;
 	public final fun getItems ()Ljava/util/List;
 	public final fun getMore ()Lcom/metrolist/innertubex/pages/BrowseLink;
 	public final fun getTitle ()Ljava/lang/String;
@@ -4540,16 +4571,16 @@ public final class com/metrolist/innertubex/pages/SongItem : com/metrolist/inner
 }
 
 public final class com/metrolist/innertubex/pages/WatchQueue {
-	public fun <init> (Lcom/metrolist/innertubex/models/YouTubeDataPage;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;)V
-	public final fun component1 ()Lcom/metrolist/innertubex/models/YouTubeDataPage;
+	public fun <init> (Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Lcom/metrolist/innertubex/pages/ItemsPage;
 	public final fun component2 ()Ljava/lang/Integer;
 	public final fun component3 ()Ljava/lang/String;
 	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Lcom/metrolist/innertubex/models/YouTubeDataPage;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/WatchQueue;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/WatchQueue;Lcom/metrolist/innertubex/models/YouTubeDataPage;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/WatchQueue;
+	public final fun copy (Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/WatchQueue;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/WatchQueue;Lcom/metrolist/innertubex/pages/ItemsPage;Ljava/lang/Integer;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/WatchQueue;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCurrentIndex ()Ljava/lang/Integer;
-	public final fun getItems ()Lcom/metrolist/innertubex/models/YouTubeDataPage;
+	public final fun getItems ()Lcom/metrolist/innertubex/pages/ItemsPage;
 	public final fun getLyricsBrowseId ()Ljava/lang/String;
 	public final fun getRelatedBrowseId ()Ljava/lang/String;
 	public fun hashCode ()I
