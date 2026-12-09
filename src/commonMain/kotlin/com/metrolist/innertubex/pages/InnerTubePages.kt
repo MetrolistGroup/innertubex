@@ -127,6 +127,12 @@ public suspend fun InnerTube.moreQueue(
         )
     }.items
 
+/** [browseId] is a [WatchQueue.lyricsBrowseId]. Returns null when the song has no lyrics. */
+public suspend fun InnerTube.lyrics(browseId: String): Lyrics? =
+    parse(PageParser::lyrics) { browse(YouTubeClient.WEB_REMIX, browseId = browseId) }
+
+public suspend fun InnerTube.lyricsForVideo(videoId: String): Lyrics? = watchQueue(videoId = videoId).lyricsBrowseId?.let { lyrics(it) }
+
 /**
  * Emits every page until the list ends. YouTube sometimes repeats the last token instead of
  * ending a list, so a repeated token also stops it.

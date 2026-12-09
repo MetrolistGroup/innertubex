@@ -201,6 +201,11 @@ internal object PageParser {
         )
     }
 
+    fun lyrics(root: JsonObject): Lyrics? {
+        val shelf = root.findObject("musicDescriptionShelfRenderer") ?: return null
+        return Lyrics(shelf["description"].text() ?: return null, shelf["footer"].text())
+    }
+
     // Songs without lyrics still get a lyrics tab, marked unselectable.
     private fun tabBrowseId(
         root: JsonObject,

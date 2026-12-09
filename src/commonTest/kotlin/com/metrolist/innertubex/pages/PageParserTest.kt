@@ -353,6 +353,25 @@ class PageParserTest {
         assertNull(queue.relatedBrowseId)
     }
 
+    @Test
+    fun lyricsReadsTextAndSource() {
+        val lyrics =
+            PageParser.lyrics(
+                json(
+                    """
+                    {"contents":{"sectionListRenderer":{"contents":[{"musicDescriptionShelfRenderer":{
+                      "description":{"runs":[{"text":"First line\nSecond line"}]},
+                      "footer":{"runs":[{"text":"Source: Example"}]}
+                    }}]}}}
+                    """.trimIndent(),
+                ),
+            )!!
+
+        assertEquals("First line\nSecond line", lyrics.text)
+        assertEquals("Source: Example", lyrics.source)
+        assertNull(PageParser.lyrics(json("""{"contents":{"messageRenderer":{}}}""")))
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {
