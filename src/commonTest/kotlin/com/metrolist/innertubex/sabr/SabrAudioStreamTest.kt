@@ -1635,14 +1635,15 @@ class SabrAudioStreamTest {
                     )
                 }
 
-            assertFailsWith<SabrProtocolException> {
-                SabrAudioStream(
-                    httpClient = HttpClient(engine),
-                    bootstrap = bootstrap(),
-                    requestRetryDelay = {},
-                ).bytes().toList()
-            }
-            assertEquals(3, requests)
+            val failure =
+                assertFailsWith<SabrProtocolException> {
+                    SabrAudioStream(
+                        httpClient = HttpClient(engine),
+                        bootstrap = bootstrap(),
+                        requestRetryDelay = {},
+                    ).bytes().toList()
+                }
+            assertEquals(3, requests, failure.message)
         }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
