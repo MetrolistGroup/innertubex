@@ -926,6 +926,9 @@ internal class PlayerClientDirector(
             } catch (_: Exception) {
                 null
             }?.also { requestBudget.rememberToken(tokenKey, it) }
+        if (innerTube.sessionSnapshot().generation != tokenRequestSession.generation) {
+            throw CancellationException("InnerTube session changed")
+        }
         val tokenElapsed = Clock.System.now().toEpochMilliseconds() - tokenStart
         logger.d(
             TAG,

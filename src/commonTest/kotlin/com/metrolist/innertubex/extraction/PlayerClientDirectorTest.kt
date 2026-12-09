@@ -733,39 +733,66 @@ class PlayerClientDirectorTest {
     @Test
     fun tokenVisitorChangeCancelsOverlappedRequestBeforeAcceptingResponse() =
         runBlocking {
-            var requests = 0
-            val client =
-                HttpClient(
-                    MockEngine {
-                        requests++
-                        respond(PLAYER_RESPONSE, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-                    },
-                ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
-            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "old-visitor" }
-            val manifest = checkNotNull(PlaybackClientCatalog.findManifest("WEB_REMIX"))
-            val provider =
-                object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD), usesWebView = true)
+            for (responseDecodedBeforeVisitorChange in listOf(false, true)) {
+                val playerReadyForVisitorChange = CompletableDeferred<Unit>()
+                val visitorChanged = CompletableDeferred<Unit>()
+                var requests = 0
+                val client =
+                    HttpClient(
+                        MockEngine {
+                            requests++
+                            if (!responseDecodedBeforeVisitorChange) {
+                                playerReadyForVisitorChange.complete(Unit)
+                                visitorChanged.await()
+                            }
+                            respond(PLAYER_RESPONSE, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        },
+                    ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
+                try {
+                    val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "old-visitor" }
+                    val manifest = checkNotNull(PlaybackClientCatalog.findManifest("WEB_REMIX"))
+                    val provider =
+                        object : TokenProvider {
+                            override val capabilities =
+                                TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD), usesWebView = true)
 
-                    override suspend fun getPoToken(
-                        videoId: String,
-                        visitorData: String,
-                        cookie: String?,
-                    ): PoTokenResult {
-                        innerTube.visitorData = "new-visitor"
-                        return PoTokenResult("player", "stream", visitorData)
+                            override suspend fun getPoToken(
+                                videoId: String,
+                                visitorData: String,
+                                cookie: String?,
+                            ): PoTokenResult {
+                                playerReadyForVisitorChange.await()
+                                innerTube.visitorData = "new-visitor"
+                                visitorChanged.complete(Unit)
+                                return PoTokenResult("player", "stream", visitorData)
+                            }
+                        }
+                    val director =
+                        PlayerClientDirector(
+                            innerTube,
+                            fixed(manifest),
+                            provider,
+                            logger =
+                                InnerTubeLogger { event ->
+                                    if (responseDecodedBeforeVisitorChange && event.message == "player response decoded") {
+                                        playerReadyForVisitorChange.complete(Unit)
+                                    }
+                                },
+                        )
+                    withTimeout(5_000) {
+                        assertFailsWith<CancellationException>("responseDecodedBeforeVisitorChange=$responseDecodedBeforeVisitorChange") {
+                            director.fetchPlayerResponses(
+                                "video",
+                                PlayerConfig("player.js", null, null, null),
+                                ContentHints(playbackClientOverrideId = "WEB_REMIX"),
+                            )
+                        }
                     }
+                    assertEquals(1, requests)
+                } finally {
+                    client.close()
                 }
-            val director = PlayerClientDirector(innerTube, fixed(manifest), provider)
-            assertFailsWith<CancellationException> {
-                director.fetchPlayerResponses(
-                    "video",
-                    PlayerConfig("player.js", null, null, null),
-                    ContentHints(playbackClientOverrideId = "WEB_REMIX"),
-                )
             }
-            assertTrue(requests <= 1)
-            client.close()
         }
 
     @Test
