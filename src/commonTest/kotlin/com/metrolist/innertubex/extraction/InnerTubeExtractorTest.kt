@@ -2654,10 +2654,11 @@ class InnerTubeExtractorTest {
                     makeExtractor(client, tube, CountingParser(), cipherService = AudioOnlyCipherService, extractionTimeBudgetMs = 1_500)
                 val failure =
                     withTimeout(5_000) {
-                        assertFailsWith<StreamResolveException> { extractor.extract("wxI-VHJFDdo", ContentHints()) }
+                        val result = assertFailsWith<StreamResolveException> { extractor.extract("wxI-VHJFDdo", ContentHints()) }
+                        assertTrue(lookupStarted.isCompleted, "Replacement lookup did not start before the extraction deadline")
+                        lookupCancelled.await()
+                        result
                     }
-                assertTrue(lookupStarted.isCompleted)
-                assertTrue(lookupCancelled.isCompleted)
                 assertTrue(failure.cause is PlayerRequestBudgetExhaustedException)
             } finally {
                 tube.close()
