@@ -14,6 +14,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.cancel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -1197,36 +1198,51 @@ class SabrAudioStreamTest {
             val lateToken = byteArrayOf(9, 8, 7)
             val receivedTokens = mutableListOf<ByteArray?>()
             var requests = 0
+            var firstBodyChannel: ByteChannel? = null
+            var writerJob: Job? = null
             val engine =
                 MockEngine { request ->
                     requests++
                     receivedTokens += streamingToken((request.body as OutgoingContent.ByteArrayContent).bytes())
                     if (requests == 1) {
-                        val channel = ByteChannel(autoFlush = true)
-                        launch {
-                            channel.writeFully(
-                                umpPart(UmpPartType.FORMAT_INITIALIZATION_METADATA, initialization(1, itag = 248, lastModified = 300)) +
-                                    mediaSegment(headerId = 1, itag = 248, lastModified = 300, isInit = true, data = byteArrayOf(2, 3)) +
-                                    umpPart(
-                                        UmpPartType.MEDIA_HEADER,
-                                        mediaHeader(
-                                            headerId = 2,
-                                            isInit = false,
-                                            sequenceNumber = 0,
-                                            startMs = 0,
-                                            durationMs = 1_000,
-                                            contentLength = 3,
-                                            itag = 248,
-                                            lastModified = 300,
-                                        ),
-                                    ) +
-                                    umpPart(UmpPartType.MEDIA, byteArrayOf(2, 5, 6, 7)) +
-                                    umpPart(UmpPartType.MEDIA_END, byteArrayOf(2)),
-                            )
-                            segmentEmitted.await()
-                            tokenReturned.await()
-                            channel.close()
-                        }
+                        val channel = ByteChannel(autoFlush = true).also { firstBodyChannel = it }
+                        writerJob =
+                            launch {
+                                try {
+                                    channel.writeFully(
+                                        umpPart(
+                                            UmpPartType.FORMAT_INITIALIZATION_METADATA,
+                                            initialization(1, itag = 248, lastModified = 300),
+                                        ) +
+                                            mediaSegment(
+                                                headerId = 1,
+                                                itag = 248,
+                                                lastModified = 300,
+                                                isInit = true,
+                                                data = byteArrayOf(2, 3),
+                                            ) +
+                                            umpPart(
+                                                UmpPartType.MEDIA_HEADER,
+                                                mediaHeader(
+                                                    headerId = 2,
+                                                    isInit = false,
+                                                    sequenceNumber = 0,
+                                                    startMs = 0,
+                                                    durationMs = 1_000,
+                                                    contentLength = 3,
+                                                    itag = 248,
+                                                    lastModified = 300,
+                                                ),
+                                            ) +
+                                            umpPart(UmpPartType.MEDIA, byteArrayOf(2, 5, 6, 7)) +
+                                            umpPart(UmpPartType.MEDIA_END, byteArrayOf(2)),
+                                    )
+                                    segmentEmitted.await()
+                                    tokenReturned.await()
+                                } finally {
+                                    channel.close()
+                                }
+                            }
                         respond(
                             content = channel,
                             status = HttpStatusCode.OK,
@@ -1267,15 +1283,24 @@ class SabrAudioStreamTest {
                     selectedVideoMimeType = "video/webm",
                 )
             val chunks = mutableListOf<SabrChunk>()
-            SabrVideoStream(
-                httpClient = HttpClient(engine),
-                bootstrap = bootstrap,
-                tokenSupplier = { tokenGate.await().also { tokenReturned.complete(Unit) } },
-            ).chunks().collect { chunk ->
-                chunks += chunk
-                if (chunk.sequenceNumber == 0) {
-                    segmentEmitted.complete(Unit)
-                    tokenGate.complete(lateToken)
+            HttpClient(engine).use { client ->
+                try {
+                    withTimeout(5_000) {
+                        SabrVideoStream(
+                            httpClient = client,
+                            bootstrap = bootstrap,
+                            tokenSupplier = { tokenGate.await().also { tokenReturned.complete(Unit) } },
+                        ).chunks().collect { chunk ->
+                            chunks += chunk
+                            if (chunk.sequenceNumber == 0) {
+                                segmentEmitted.complete(Unit)
+                                tokenGate.complete(lateToken)
+                            }
+                        }
+                    }
+                } finally {
+                    writerJob?.cancel()
+                    firstBodyChannel?.close()
                 }
             }
 
@@ -1283,6 +1308,80 @@ class SabrAudioStreamTest {
             assertEquals(listOf(null, 0, 1), chunks.map(SabrChunk::sequenceNumber))
             assertEquals(null, receivedTokens[0])
             assertContentEquals(lateToken, receivedTokens[1])
+        }
+
+    @Test
+    fun videoStreamDoesNotBlockOnPendingProtectionWhileMediaAdvancesAndRetriesRemain() =
+        runBlocking {
+            val tokenGate = CompletableDeferred<ByteArray?>()
+            var requests = 0
+            val engine =
+                MockEngine {
+                    requests++
+                    val response =
+                        if (requests == 1) {
+                            umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(2, maxRetries = 2)) +
+                                umpPart(UmpPartType.FORMAT_INITIALIZATION_METADATA, initialization(1, itag = 248, lastModified = 300)) +
+                                mediaSegment(headerId = 1, itag = 248, lastModified = 300, isInit = true, data = byteArrayOf(2, 3)) +
+                                umpPart(
+                                    UmpPartType.MEDIA_HEADER,
+                                    mediaHeader(
+                                        headerId = 2,
+                                        isInit = false,
+                                        sequenceNumber = 0,
+                                        startMs = 0,
+                                        durationMs = 1_000,
+                                        contentLength = 3,
+                                        itag = 248,
+                                        lastModified = 300,
+                                    ),
+                                ) +
+                                umpPart(UmpPartType.MEDIA, byteArrayOf(2, 5, 6, 7)) +
+                                umpPart(UmpPartType.MEDIA_END, byteArrayOf(2))
+                        } else {
+                            umpPart(UmpPartType.STREAM_PROTECTION_STATUS, streamProtectionStatus(1)) +
+                                umpPart(
+                                    UmpPartType.MEDIA_HEADER,
+                                    mediaHeader(
+                                        headerId = 3,
+                                        isInit = false,
+                                        sequenceNumber = 1,
+                                        startMs = 1_000,
+                                        durationMs = 1_000,
+                                        contentLength = 2,
+                                        itag = 248,
+                                        lastModified = 300,
+                                    ),
+                                ) +
+                                umpPart(UmpPartType.MEDIA, byteArrayOf(3, 8, 9)) +
+                                umpPart(UmpPartType.MEDIA_END, byteArrayOf(3)) +
+                                umpPart(UmpPartType.END_OF_TRACK, byteArrayOf())
+                        }
+                    respond(response, headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+                }
+            val bootstrap =
+                bootstrap().copy(
+                    durationMs = 2_000,
+                    poToken = null,
+                    selectedVideoFormat = SabrFormatId(248, 300),
+                    selectedVideoWidth = 1920,
+                    selectedVideoHeight = 1080,
+                    selectedVideoContentLengthBytes = 7,
+                    selectedVideoMimeType = "video/webm",
+                )
+            HttpClient(engine).use { client ->
+                val chunks =
+                    withTimeout(5_000) {
+                        SabrVideoStream(
+                            httpClient = client,
+                            bootstrap = bootstrap,
+                            tokenSupplier = { tokenGate.await() },
+                        ).chunks()
+                            .toList()
+                    }
+                assertEquals(2, requests)
+                assertEquals(listOf(null, 0, 1), chunks.map(SabrChunk::sequenceNumber))
+            }
         }
 
     @Test

@@ -268,18 +268,21 @@ internal class PlayerClientDirector(
                 prepareCipher?.invoke()
             }
             val premiumEntitlement = selectedClient.hasUsablePremiumEntitlement(authenticated, hints.premium)
+            val tokenPlan = selectedClient.tokenPlan(premiumEntitlement)
             val cachedPoToken =
                 requestSession.visitorData
                     ?.takeIf {
-                        it.isNotBlank() && selectedClient.canUsePoTokens() && !premiumEntitlement &&
+                        it.isNotBlank() && selectedClient.canUsePoTokens() && tokenPlan.canMint && !premiumEntitlement &&
                             selectedClient.profileIds(usedPoToken = true).none { profileId -> profileId in excludedClients }
                     }?.let { visitorData ->
                         val cookie = requestSession.cookie.takeIf { selectedClient.manifest?.request?.cookies != false }
                         val key = PoTokenRequestKey(videoId, visitorData, cookie)
-                        effectiveRequestBudget.mintedToken(key)
-                            ?: tokenProvider.peekCachedPoToken(videoId, visitorData, cookie)?.also {
-                                effectiveRequestBudget.rememberToken(key, it)
-                            }
+                        val candidate =
+                            effectiveRequestBudget.mintedToken(key)
+                                ?: tokenProvider.peekCachedPoToken(videoId, visitorData, cookie)?.also {
+                                    effectiveRequestBudget.rememberToken(key, it)
+                                }
+                        candidate?.takeIf { isTokenUsable(it, visitorData, tokenPlan) }
                     }
             val untokenizedProfileFailed =
                 selectedClient.canUsePoTokens() &&
@@ -680,6 +683,21 @@ internal class PlayerClientDirector(
                 failure = receipt.response.playabilityStatus.toFailure(),
             )
         }
+    }
+
+    private fun isTokenUsable(
+        token: PoTokenResult,
+        visitorData: String,
+        tokenPlan: TokenPlan,
+    ): Boolean {
+        if (token.visitorData != visitorData) return false
+        val playerRequestPoToken = tokenPlan.playerBinding?.let { binding -> token.tokenFor(binding) }
+        val streamingDataPoToken = tokenPlan.gvsBinding?.let { binding -> token.tokenFor(binding) }
+        val missingRequiredToken =
+            (tokenPlan.playerRequired && playerRequestPoToken.isNullOrBlank()) ||
+                (tokenPlan.gvsRequired && streamingDataPoToken.isNullOrBlank())
+        val noUsableToken = playerRequestPoToken.isNullOrBlank() && streamingDataPoToken.isNullOrBlank()
+        return !missingRequiredToken && !noUsableToken
     }
 
     private suspend fun tryPlayer(

@@ -156,6 +156,44 @@ class PlayerClientDirectorTest {
         }
 
     @Test
+    fun unusableCachedTokenPreservesUntokenizedFallbackForOptionalTokenClient() =
+        runBlocking {
+            val client = client { TOKEN_PLAYER_RESPONSE }
+            val tube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
+            val tokens =
+                object : TokenProvider {
+                    override val capabilities = TokenProviderCapabilities(PoTokenProviderKind.entries.toSet(), usesWebView = true)
+
+                    override fun peekCachedPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult = PoTokenResult("player-only", "", visitorData)
+
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult = PoTokenResult("player-only", "", visitorData)
+                }
+            try {
+                val director =
+                    PlayerClientDirector(tube, fixed(checkNotNull(PlaybackClientCatalog.findManifest("WEB_REMIX_SABR"))), tokens)
+                val response =
+                    director
+                        .fetchPlayerResponses(
+                            "video",
+                            PlayerConfig("player.js", null, null, null),
+                            ContentHints(wantVideo = true),
+                        ).playableResponses
+                        .single()
+                assertEquals("WEB_REMIX_SABR__nopo", response.profileId)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
     fun forcedGvsOnlyMintOverlapsPlayerAndRejectsInvalidBindings() =
         runBlocking {
             for (outcome in listOf("valid", "missing", "wrong-visitor", "empty-gvs")) {

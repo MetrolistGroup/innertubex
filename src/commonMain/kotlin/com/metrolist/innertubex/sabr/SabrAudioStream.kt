@@ -194,7 +194,7 @@ private class SabrMediaStream(
 
         private var poToken = bootstrap.poToken
         private var retryWithToken = false
-        private var streamingUrl = requireAllowedSabrUrl(bootstrap.serverAbrStreamingUrl)
+        private lateinit var streamingUrl: String
         private val clampedInitialPlayerTimeMs = initialPlayerTimeMs.coerceIn(0L, (bootstrap.durationMs - 1L).coerceAtLeast(0L))
         private var playerTimeMs = clampedInitialPlayerTimeMs
         private var initialized = false
@@ -249,6 +249,7 @@ private class SabrMediaStream(
                 lastSequenceNumber?.let { last -> sequenceNumber >= checkNotNull(firstSequenceNumber) && sequenceNumber <= last } == true
 
         suspend fun run(scope: ProducerScope<SabrChunk>) {
+            streamingUrl = requireAllowedSabrUrl(bootstrap.serverAbrStreamingUrl)
             val pendingToken =
                 tokenSupplier?.takeIf { bootstrap.poToken == null }?.let { supplier ->
                     scope.async {
@@ -349,6 +350,9 @@ private class SabrMediaStream(
             val requestPlayerTimeMs = playerTimeMs
             lastRequestPlayerTimeMs = requestPlayerTimeMs
             lastObservedPlaybackPositionMs = observedPlaybackPositionMs
+            if (poToken == null && pendingToken?.isCompleted == true) {
+                poToken = pendingToken.await()
+            }
             val request =
                 SabrProtoCodec.encodeRequest(
                     bootstrap = bootstrap,
@@ -462,20 +466,23 @@ private class SabrMediaStream(
             updateProtectionState(state)
             emitResponseDiagnostics(response, currentRequestNumber, requestPlayerTimeMs, observedPlaybackPositionMs, state)
 
-            if (
-                (protectionPending || (state.newSegmentCount == 0 && !ended && !state.responseRedirected)) &&
-                poToken == null &&
-                pendingToken != null
-            ) {
-                val supplied = pendingToken.await()
-                if (supplied != null) {
-                    poToken = supplied
-                    protectionRetryCount = 0
-                    protectionRetryLimit = null
-                    omittedProtectionPendingCount = 0
-                    ended = false
-                    retryWithToken = true
-                    return true
+            if (poToken == null && pendingToken != null) {
+                val protectionWouldStop = isProtectionStopping(state)
+                val noProgressRetry = state.newSegmentCount == 0 && !ended && !state.responseRedirected
+                val shouldRetry = protectionWouldStop || noProgressRetry
+                if (pendingToken.isCompleted || shouldRetry) {
+                    val supplied = pendingToken.await()
+                    if (supplied != null) {
+                        poToken = supplied
+                        protectionRetryCount = 0
+                        protectionRetryLimit = null
+                        omittedProtectionPendingCount = 0
+                        if (shouldRetry) {
+                            ended = false
+                            retryWithToken = true
+                            return true
+                        }
+                    }
                 }
             }
 
@@ -543,6 +550,7 @@ private class SabrMediaStream(
             var drainTimedOut = false
             return try {
                 while (!state.terminalProtection) {
+                    // Only time spent waiting on the network counts; emitting can block on player readahead.
                     val readStart = TimeSource.Monotonic.markNow()
                     if (ended || (state.newSegmentCount > 0 && hasReachedFinalSequence())) {
                         if (state.trackEndDeadline == null) state.trackEndDeadline = readStart + TRACK_END_DRAIN_MS.milliseconds
@@ -593,6 +601,7 @@ private class SabrMediaStream(
                 null
             } catch (cancelled: CancellationException) {
                 channel.cancel(cancelled)
+                // Ktor can cancel only the response when its body reader fails.
                 currentCoroutineContext().ensureActive()
                 val transportFailure = cancelled.unwrapCancellationException()
                 if (transportFailure !is IOException && transportFailure !is HttpRequestTimeoutException) {
@@ -880,13 +889,18 @@ private class SabrMediaStream(
             }
         }
 
-        private fun validateProtectionAfterResponse(state: ResponseState) {
+        private fun isProtectionStopping(state: ResponseState): Boolean {
+            // Allow at most five responses while an omitted allowance is pending per stream.
             val protectionRetriesExhausted =
                 protectionRetryLimit?.let { protectionRetryCount > it } == true ||
                     omittedProtectionPendingCount > MAX_OMITTED_PROTECTION_PENDING
             val protectionRequired =
                 state.responseProtectionStatus?.let { it >= PROTECTION_ATTESTATION_REQUIRED } == true
-            if (protectionPending && (protectionRequired || state.newSegmentCount == 0 || protectionRetriesExhausted)) {
+            return protectionPending && (protectionRequired || state.newSegmentCount == 0 || protectionRetriesExhausted)
+        }
+
+        private fun validateProtectionAfterResponse(state: ResponseState) {
+            if (isProtectionStopping(state)) {
                 throw SabrProtocolException(
                     "SABR stream protection requires attestation " +
                         "(status ${state.responseProtectionStatus ?: PROTECTION_ATTESTATION_PENDING}, " +
