@@ -4373,6 +4373,8 @@ public final class com/metrolist/innertubex/pages/InnerTubePagesKt {
 	public static synthetic fun continuationFlow$default (Lcom/metrolist/innertubex/pages/ItemsPage;ILkotlin/jvm/functions/Function2;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public static final fun home (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun home$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun lyrics (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun lyricsForVideo (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun moodsAndGenres (Lcom/metrolist/innertubex/InnerTube;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun moreEpisodes (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun moreEpisodes$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/pages/PageContinuation;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -4389,6 +4391,8 @@ public final class com/metrolist/innertubex/pages/InnerTubePagesKt {
 	public static synthetic fun podcastPage$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun searchPage (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lcom/metrolist/innertubex/pages/SearchFilter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun searchPage$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lcom/metrolist/innertubex/pages/SearchFilter;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static final fun syncedLyrics (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun syncedLyricsForVideo (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static final fun watchQueue (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun watchQueue$default (Lcom/metrolist/innertubex/InnerTube;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -4403,6 +4407,32 @@ public final class com/metrolist/innertubex/pages/ItemsPage {
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getContinuation ()Lcom/metrolist/innertubex/pages/PageContinuation;
 	public final fun getItems ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/pages/LyricLine {
+	public fun <init> (Ljava/lang/String;JJ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun component3 ()J
+	public final fun copy (Ljava/lang/String;JJ)Lcom/metrolist/innertubex/pages/LyricLine;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/LyricLine;Ljava/lang/String;JJILjava/lang/Object;)Lcom/metrolist/innertubex/pages/LyricLine;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEndMillis ()J
+	public final fun getStartMillis ()J
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/pages/Lyrics {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/pages/Lyrics;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/Lyrics;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/Lyrics;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -4566,6 +4596,17 @@ public final class com/metrolist/innertubex/pages/SongItem : com/metrolist/inner
 	public final fun getPlaylistSetVideoId ()Ljava/lang/String;
 	public fun getThumbnail ()Ljava/lang/String;
 	public fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/pages/SyncedLyrics {
+	public fun <init> (Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;)Lcom/metrolist/innertubex/pages/SyncedLyrics;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/SyncedLyrics;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/SyncedLyrics;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLines ()Ljava/util/List;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

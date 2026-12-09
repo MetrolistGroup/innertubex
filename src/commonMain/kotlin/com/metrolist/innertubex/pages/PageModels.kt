@@ -152,6 +152,22 @@ public data class SearchPage(
     val items: List<YTItem> get() = sections.flatMap { it.items }
 }
 
+/** Plain lyrics from YouTube Music. */
+public data class Lyrics(
+    val text: String,
+)
+
+/** Lyrics from YouTube Music, timed per line. "♪" lines mark instrumental parts. */
+public data class SyncedLyrics(
+    val lines: List<LyricLine>,
+)
+
+public data class LyricLine(
+    val text: String,
+    val startMillis: Long,
+    val endMillis: Long,
+)
+
 public data class WatchQueue(
     val items: ItemsPage<SongItem>,
     val currentIndex: Int?,

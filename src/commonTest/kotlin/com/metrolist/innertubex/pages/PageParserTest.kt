@@ -345,6 +345,51 @@ class PageParserTest {
         assertNull(PageParser.watchQueue(json(queue)).items.continuation)
     }
 
+    @Test
+    fun watchQueueIgnoresUnselectableTabs() {
+        val queue = PageParser.watchQueue(json(NEXT.replace("{\"endpoint\"", "{\"unselectable\":true,\"endpoint\"")))
+
+        assertNull(queue.lyricsBrowseId)
+        assertNull(queue.relatedBrowseId)
+    }
+
+    @Test
+    fun lyricsReadsText() {
+        val lyrics =
+            PageParser.lyrics(
+                json(
+                    """
+                    {"contents":{"sectionListRenderer":{"contents":[{"musicDescriptionShelfRenderer":{
+                      "description":{"runs":[{"text":"First line\nSecond line"}]}
+                    }}]}}}
+                    """.trimIndent(),
+                ),
+            )!!
+
+        assertEquals(Lyrics("First line\nSecond line"), lyrics)
+        assertNull(PageParser.lyrics(json("""{"contents":{"messageRenderer":{}}}""")))
+    }
+
+    @Test
+    fun syncedLyricsReadsTimedLines() {
+        val lyrics =
+            PageParser.syncedLyrics(
+                json(
+                    """
+                    {"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{"lyricsData":{
+                      "timedLyricsData":[
+                        {"lyricLine":"First line","cueRange":{"startTimeMilliseconds":"1200","endTimeMilliseconds":"3400"}},
+                        {"lyricLine":"Second line","cueRange":{"startTimeMilliseconds":"3400","endTimeMilliseconds":"5000"}}
+                      ]
+                    }}}}}}}}}
+                    """.trimIndent(),
+                ),
+            )!!
+
+        assertEquals(listOf(LyricLine("First line", 1200, 3400), LyricLine("Second line", 3400, 5000)), lyrics.lines)
+        assertNull(PageParser.syncedLyrics(json("""{"contents":{"messageRenderer":{}}}""")))
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {

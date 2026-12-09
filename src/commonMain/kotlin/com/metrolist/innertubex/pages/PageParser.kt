@@ -196,10 +196,38 @@ internal object PageParser {
         return WatchQueue(
             items = ItemsPage(songs, cursor(continuationIn(panel), root)),
             currentIndex = currentIndex,
-            lyricsBrowseId = root.findString("browseId") { it.startsWith("MPLY") },
-            relatedBrowseId = root.findString("browseId") { it.startsWith("MPTR") },
+            lyricsBrowseId = tabBrowseId(root, "MPLY"),
+            relatedBrowseId = tabBrowseId(root, "MPTR"),
         )
     }
+
+    fun lyrics(root: JsonObject): Lyrics? {
+        val shelf = root.findObject("musicDescriptionShelfRenderer") ?: return null
+        return shelf["description"].text()?.let(::Lyrics)
+    }
+
+    fun syncedLyrics(root: JsonObject): SyncedLyrics? {
+        val data = root.findObject("timedLyricsModel").o("lyricsData") ?: return null
+        val lines =
+            data["timedLyricsData"].arr().orEmpty().mapNotNull { line ->
+                val cue = line.obj().o("cueRange")
+                LyricLine(
+                    text = line.obj().s("lyricLine") ?: return@mapNotNull null,
+                    startMillis = cue.s("startTimeMilliseconds")?.toLongOrNull() ?: return@mapNotNull null,
+                    endMillis = cue.s("endTimeMilliseconds")?.toLongOrNull() ?: return@mapNotNull null,
+                )
+            }
+        return SyncedLyrics(lines).takeIf { lines.isNotEmpty() }
+    }
+
+    // Songs without lyrics still get a lyrics tab, marked unselectable.
+    private fun tabBrowseId(
+        root: JsonObject,
+        prefix: String,
+    ): String? =
+        root.findObjects("tabRenderer").firstNotNullOfOrNull { tab ->
+            tab.o("endpoint").browseId()?.takeIf { it.startsWith(prefix) && tab["unselectable"]?.bool() != true }
+        }
 
     private val SHELVES =
         setOf(
