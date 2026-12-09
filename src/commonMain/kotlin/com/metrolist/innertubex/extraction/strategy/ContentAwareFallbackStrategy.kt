@@ -343,8 +343,10 @@ class ContentAwareFallbackStrategy(
         }
 
         if (request.hints.wantVideo) {
-            if (manifest.client.clientName == "WEB_REMIX" || manifest.client.clientName == "WEB_CREATOR") {
+            if (!manifest.client.useSabr && (manifest.client.clientName == "WEB_REMIX" || manifest.client.clientName == "WEB_CREATOR")) {
                 adjust(-40, "web-remix-or-creator-video-demoted")
+            } else if (manifest.id == "WEB_REMIX_SABR" && request.hints.isExplicit == true) {
+                adjust(10, "remix-sabr-explicit-video")
             } else if (manifest.client.clientName.startsWith("TVHTML5") ||
                 manifest.client.clientName.startsWith("VISIONOS") ||
                 manifest.client.clientName.startsWith("ANDROID_VR") ||

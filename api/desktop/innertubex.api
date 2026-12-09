@@ -536,6 +536,8 @@ public abstract interface class com/metrolist/innertubex/extraction/TokenProvide
 	public abstract fun getPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun getPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun invalidateAttestation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun peekCachedPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
+	public static synthetic fun peekCachedPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
 	public fun prewarm (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun prewarm$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -545,6 +547,8 @@ public final class com/metrolist/innertubex/extraction/TokenProvider$DefaultImpl
 	public static fun getCapabilities (Lcom/metrolist/innertubex/extraction/TokenProvider;)Lcom/metrolist/innertubex/extraction/TokenProviderCapabilities;
 	public static synthetic fun getPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun invalidateAttestation (Lcom/metrolist/innertubex/extraction/TokenProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun peekCachedPoToken (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
+	public static synthetic fun peekCachedPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
 	public static fun prewarm (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun prewarm$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
@@ -5076,8 +5080,8 @@ public final class com/metrolist/innertubex/sabr/SabrSegment {
 }
 
 public final class com/metrolist/innertubex/sabr/SabrVideoStream {
-	public fun <init> (Lio/ktor/client/HttpClient;Lcom/metrolist/innertubex/sabr/SabrBootstrap;ILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;JLcom/metrolist/innertubex/InnerTubeLogger;)V
-	public synthetic fun <init> (Lio/ktor/client/HttpClient;Lcom/metrolist/innertubex/sabr/SabrBootstrap;ILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;JLcom/metrolist/innertubex/InnerTubeLogger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Lio/ktor/client/HttpClient;Lcom/metrolist/innertubex/sabr/SabrBootstrap;ILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;JLcom/metrolist/innertubex/InnerTubeLogger;Lkotlin/jvm/functions/Function1;)V
+	public synthetic fun <init> (Lio/ktor/client/HttpClient;Lcom/metrolist/innertubex/sabr/SabrBootstrap;ILkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;JLcom/metrolist/innertubex/InnerTubeLogger;Lkotlin/jvm/functions/Function1;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun bytes ()Lkotlinx/coroutines/flow/Flow;
 	public final fun chunks ()Lkotlinx/coroutines/flow/Flow;
 }

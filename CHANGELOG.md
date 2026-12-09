@@ -6,6 +6,21 @@ that `0.x` releases may contain breaking API changes.
 
 ## [Unreleased]
 
+### Added
+
+- `TokenProvider.peekCachedPoToken` for non-blocking in-memory PO token lookup so cached tokens reuse a
+  single tokenized `/player` call.
+- Optional `tokenSupplier` parameter on `SabrVideoStream` for late PO token attachment without blocking
+  initial video segments.
+
+### Changed
+
+- Scoped the `WEB_REMIX` video client demotion to non-SABR clients so `WEB_REMIX_SABR` ranks ahead of
+  token-required clients when resolving video.
+- Measured the 80-second late-token wait threshold from `initialPlayerTimeMs` instead of zero so mid-song
+  SABR starts do not block their first request, and split `SabrMediaStream` response handling into smaller
+  methods for Android ART JIT compilation.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added
