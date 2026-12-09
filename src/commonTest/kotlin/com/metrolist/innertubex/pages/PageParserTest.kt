@@ -345,6 +345,14 @@ class PageParserTest {
         assertNull(PageParser.watchQueue(json(queue)).items.continuation)
     }
 
+    @Test
+    fun watchQueueIgnoresUnselectableTabs() {
+        val queue = PageParser.watchQueue(json(NEXT.replace("{\"endpoint\"", "{\"unselectable\":true,\"endpoint\"")))
+
+        assertNull(queue.lyricsBrowseId)
+        assertNull(queue.relatedBrowseId)
+    }
+
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
     private companion object {

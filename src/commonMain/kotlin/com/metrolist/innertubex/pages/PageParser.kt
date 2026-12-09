@@ -196,10 +196,19 @@ internal object PageParser {
         return WatchQueue(
             items = ItemsPage(songs, cursor(continuationIn(panel), root)),
             currentIndex = currentIndex,
-            lyricsBrowseId = root.findString("browseId") { it.startsWith("MPLY") },
-            relatedBrowseId = root.findString("browseId") { it.startsWith("MPTR") },
+            lyricsBrowseId = tabBrowseId(root, "MPLY"),
+            relatedBrowseId = tabBrowseId(root, "MPTR"),
         )
     }
+
+    // Songs without lyrics still get a lyrics tab, marked unselectable.
+    private fun tabBrowseId(
+        root: JsonObject,
+        prefix: String,
+    ): String? =
+        root.findObjects("tabRenderer").firstNotNullOfOrNull { tab ->
+            tab.o("endpoint").browseId()?.takeIf { it.startsWith(prefix) && tab["unselectable"]?.bool() != true }
+        }
 
     private val SHELVES =
         setOf(
