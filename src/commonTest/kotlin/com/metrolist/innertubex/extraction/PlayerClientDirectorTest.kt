@@ -106,6 +106,56 @@ class PlayerClientDirectorTest {
         }
 
     @Test
+    fun cachedPoTokenUsesTokenizedRequestDirectlyWithoutExtraMint() =
+        runBlocking {
+            var playerCalls = 0
+            var mintCalls = 0
+            val client =
+                client {
+                    playerCalls++
+                    TOKEN_PLAYER_RESPONSE
+                }
+            val tube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
+            val tokens =
+                object : TokenProvider {
+                    override val capabilities = TokenProviderCapabilities(PoTokenProviderKind.entries.toSet(), usesWebView = true)
+
+                    override fun peekCachedPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult = PoTokenResult("cached-player", "cached-gvs", visitorData)
+
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult? {
+                        mintCalls++
+                        return PoTokenResult("minted-player", "minted-gvs", visitorData)
+                    }
+                }
+            try {
+                val director =
+                    PlayerClientDirector(tube, fixed(checkNotNull(PlaybackClientCatalog.findManifest("WEB_REMIX_SABR"))), tokens)
+                val response =
+                    director
+                        .fetchPlayerResponses(
+                            "video",
+                            PlayerConfig("player.js", null, null, null),
+                            ContentHints(wantVideo = true),
+                        ).playableResponses
+                        .single()
+                assertEquals("WEB_REMIX_SABR__po", response.profileId)
+                assertEquals("cached-gvs", response.streamingDataPoToken)
+                assertEquals(1, playerCalls)
+                assertEquals(0, mintCalls)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
     fun forcedGvsOnlyMintOverlapsPlayerAndRejectsInvalidBindings() =
         runBlocking {
             for (outcome in listOf("valid", "missing", "wrong-visitor", "empty-gvs")) {

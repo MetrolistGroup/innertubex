@@ -643,4 +643,27 @@ class PlaybackClientStrategyTest {
         val remix = assertNotNull(result.candidates.first { it.manifest?.id == "WEB_REMIX" })
         assertTrue(remix.reasons.contains("runtime-health=-100"))
     }
+
+    @Test
+    fun sabrVideoPrefersTokenOptionalWebRemixOverTokenRequiredClientsWhenVisionOsDeferred() {
+        val strategy = ContentAwareFallbackStrategy()
+        for (explicit in listOf(null, true)) {
+            for (authenticated in listOf(false, true)) {
+                val ids =
+                    strategy
+                        .selectClients(
+                            ClientSelectionRequest(
+                                hints = ContentHints(isExplicit = explicit, wantVideo = true),
+                                authenticated = authenticated,
+                                availablePoTokenProviders = allProviders,
+                                webViewAvailable = true,
+                                transportPreference = PlaybackTransportPreference.SABR,
+                                excludedClients = setOf("VISIONOS_SABR__nopo"),
+                            ),
+                        ).candidates
+                        .map { it.manifest?.id }
+                assertEquals("WEB_REMIX_SABR", ids.first())
+            }
+        }
+    }
 }

@@ -25,6 +25,13 @@ public interface TokenProvider {
         cookie: String? = null,
     ): PoTokenResult?
 
+    /** Non-blocking memory cache lookup; returns null when no ready token is already cached. */
+    public fun peekCachedPoToken(
+        videoId: String,
+        visitorData: String,
+        cookie: String? = null,
+    ): PoTokenResult? = null
+
     public suspend fun prewarm(cookie: String? = null) {}
 
     public suspend fun invalidateAttestation() {}

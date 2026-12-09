@@ -268,6 +268,19 @@ internal class PlayerClientDirector(
                 prepareCipher?.invoke()
             }
             val premiumEntitlement = selectedClient.hasUsablePremiumEntitlement(authenticated, hints.premium)
+            val cachedPoToken =
+                requestSession.visitorData
+                    ?.takeIf {
+                        it.isNotBlank() && selectedClient.canUsePoTokens() && !premiumEntitlement &&
+                            selectedClient.profileIds(usedPoToken = true).none { profileId -> profileId in excludedClients }
+                    }?.let { visitorData ->
+                        val cookie = requestSession.cookie.takeIf { selectedClient.manifest?.request?.cookies != false }
+                        val key = PoTokenRequestKey(videoId, visitorData, cookie)
+                        effectiveRequestBudget.mintedToken(key)
+                            ?: tokenProvider.peekCachedPoToken(videoId, visitorData, cookie)?.also {
+                                effectiveRequestBudget.rememberToken(key, it)
+                            }
+                    }
             val untokenizedProfileFailed =
                 selectedClient.canUsePoTokens() &&
                     selectedClient.profileIds(usedPoToken = false).any { it in excludedClients }
@@ -295,6 +308,7 @@ internal class PlayerClientDirector(
                                 forceTokenizedTvHtml5 &&
                                     client.clientName == YouTubeClient.TVHTML5.clientName
                             ),
+                    useCachedPoToken = cachedPoToken != null,
                     preferPoToken =
                         selectedClient.manifest?.id == "WEB_REMIX_SABR" && !hints.wantVideo &&
                             hints.playbackClientOverrideId == null && !premiumEntitlement &&
@@ -676,6 +690,7 @@ internal class PlayerClientDirector(
         allowUntokenizedWebPoClient: Boolean,
         premiumEntitlement: Boolean,
         forcePoToken: Boolean,
+        useCachedPoToken: Boolean,
         preferPoToken: Boolean,
         requestSession: InnerTube.SessionSnapshot,
         requestBudget: PlayerRequestBudget,
@@ -694,8 +709,10 @@ internal class PlayerClientDirector(
                 return ClientAttemptResult(null, null, tokenUnavailable = true)
             }
             val forceTokenizedRequest =
-                forcePoToken &&
-                    (tokenPlan.playerBinding != null || knownTokenKey == null || !tokenPlan.gvsRequired)
+                useCachedPoToken || (
+                    forcePoToken &&
+                        (tokenPlan.playerBinding != null || knownTokenKey == null || !tokenPlan.gvsRequired)
+                )
             if ((forceTokenizedRequest || tokenPlan.playerRequired) && tokenPlan.canMint) {
                 logger.d(TAG, "tokenized request selected", details = mapOf("client" to client.clientName))
                 return tryTokenizedPlayer(
