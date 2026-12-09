@@ -14,6 +14,7 @@ import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.utils.unwrapCancellationException
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
@@ -658,7 +659,15 @@ private class SabrMediaStream(
                                     }
                                 } catch (cancelled: CancellationException) {
                                     channel.cancel(cancelled)
-                                    throw cancelled
+                                    // Ktor can cancel only the response when its body reader fails.
+                                    currentCoroutineContext().ensureActive()
+                                    val transportFailure = cancelled.unwrapCancellationException()
+                                    if (transportFailure !is IOException &&
+                                        transportFailure !is HttpRequestTimeoutException
+                                    ) {
+                                        throw cancelled
+                                    }
+                                    bodyFailure = transportFailure
                                 } catch (error: Throwable) {
                                     channel.cancel(error)
                                     if (error !is IOException && error !is HttpRequestTimeoutException) throw error
