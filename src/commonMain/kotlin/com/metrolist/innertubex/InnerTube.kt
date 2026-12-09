@@ -1254,15 +1254,28 @@ class InnerTube(
         index: Int? = null,
         params: String? = null,
         continuation: String? = null,
+    ): HttpResponse = next(client, videoId, playlistId, playlistSetVideoId, index, params, continuation, requestVisitorData = null)
+
+    internal suspend fun next(
+        client: YouTubeClient,
+        videoId: String? = null,
+        playlistId: String? = null,
+        playlistSetVideoId: String? = null,
+        index: Int? = null,
+        params: String? = null,
+        continuation: String? = null,
+        requestVisitorData: String?,
     ): HttpResponse {
         val requestSession = sessionSnapshot()
         val setLoginForRequest = requestSession.useLoginForBrowse
+        val visitorDataForRequest = if (requestVisitorData != null) sanitizeVisitorData(requestVisitorData) else requestSession.visitorData
         return executeRequest(operation = "next", requestSession = requestSession.takeIf { setLoginForRequest && client.loginSupported }) {
             postClient(client, requestSession, setLoginForRequest).postBounded("next", keepErrorBody = false) {
                 ytClient(
                     client,
                     requestSession,
                     setLogin = setLoginForRequest,
+                    visitorData = visitorDataForRequest,
                     includeAccountCookies = setLoginForRequest,
                 )
                 setBody(
@@ -1270,7 +1283,7 @@ class InnerTube(
                         context =
                             client.toContext(
                                 requestSession.locale,
-                                requestSession.visitorData,
+                                visitorDataForRequest,
                                 requestSession.dataSyncId.takeIf { setLoginForRequest },
                             ),
                         videoId = videoId,
@@ -1458,10 +1471,24 @@ class InnerTube(
         params: String? = null,
         continuation: String? = null,
         setLogin: Boolean? = null,
+    ): HttpResponse = search(client, query, params, continuation, setLogin, requestVisitorData = null)
+
+    internal suspend fun search(
+        client: YouTubeClient,
+        query: String? = null,
+        params: String? = null,
+        continuation: String? = null,
+        setLogin: Boolean? = null,
+        requestVisitorData: String?,
     ): HttpResponse {
         val requestSession = sessionSnapshot()
         val setLoginForRequest = setLogin ?: true
-        val visitorDataForRequest = requestSession.visitorData.takeUnless { requestSession.regionOverrideActive }
+        val visitorDataForRequest =
+            if (requestVisitorData != null) {
+                sanitizeVisitorData(requestVisitorData)
+            } else {
+                requestSession.visitorData.takeUnless { requestSession.regionOverrideActive }
+            }
         return executeRequest(
             operation = "search",
             requestSession = requestSession.takeIf { setLoginForRequest && client.loginSupported },

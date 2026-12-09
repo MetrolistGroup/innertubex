@@ -83,6 +83,32 @@ library-owned visitor-data work and session-bound requests. Authenticated
 sessions contain sensitive cookies and SAPISID values; follow
 [`SECURITY.md`](SECURITY.md) when storing or logging them.
 
+## Pages
+
+Parsed YouTube Music pages, so apps don't have to walk raw responses themselves:
+
+```kotlin
+val home = client.home()
+val album = client.albumPage("MPREb...")
+val results = client.searchPage("query", SearchFilter.SONGS)
+val nextResults = results.continuation?.let { client.moreSearchResults(it) }
+val queue = client.watchQueue(videoId = "dQw4w9WgXcQ")
+
+// Load the rest of a playlist page by page
+val playlist = client.playlistPage("PL...")
+continuationFlow(playlist!!.items) { client.moreItems(it) }.collect { show(it) }
+```
+
+Also available: `charts()`, `moodsAndGenres()`, `artistPage()`, `podcastPage()` and
+`browsePage()` for any other shelf page, plus `moreSections`, `moreEpisodes`,
+`moreSearchResults` and `moreQueue` for continuations. Localized text such as podcast
+durations and dates is passed through as-is.
+
+Pass the returned `PageContinuation` directly to a continuation function. It keeps
+YouTube's response visitor data with its token, including during region overrides.
+`AlbumPage.songsContinuation` loads further tracks with `moreItems`.
+The existing raw `YouTubeDataPage` API is unchanged.
+
 ## Stream Extraction
 
 The reusable extraction stack handles client selection, player configuration,
