@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -125,7 +126,7 @@ class PlaybackTest {
                 }
                 val first = CompletableDeferred<Unit>()
                 val continued =
-                    async {
+                    async(start = CoroutineStart.UNDISPATCHED) {
                         first.complete(Unit)
                         delay(40)
                         7
