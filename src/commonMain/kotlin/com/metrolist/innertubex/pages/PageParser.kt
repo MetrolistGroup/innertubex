@@ -206,6 +206,20 @@ internal object PageParser {
         return Lyrics(shelf["description"].text() ?: return null, shelf["footer"].text())
     }
 
+    fun syncedLyrics(root: JsonObject): SyncedLyrics? {
+        val data = root.findObject("timedLyricsModel").o("lyricsData") ?: return null
+        val lines =
+            data["timedLyricsData"].arr().orEmpty().mapNotNull { line ->
+                val cue = line.obj().o("cueRange")
+                LyricLine(
+                    text = line.obj().s("lyricLine") ?: return@mapNotNull null,
+                    startMillis = cue.s("startTimeMilliseconds")?.toLongOrNull() ?: return@mapNotNull null,
+                    endMillis = cue.s("endTimeMilliseconds")?.toLongOrNull() ?: return@mapNotNull null,
+                )
+            }
+        return SyncedLyrics(lines, data.s("sourceMessage")).takeIf { lines.isNotEmpty() }
+    }
+
     // Songs without lyrics still get a lyrics tab, marked unselectable.
     private fun tabBrowseId(
         root: JsonObject,

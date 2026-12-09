@@ -100,6 +100,7 @@ continuationFlow(playlist!!.items) { client.moreItems(it) }.collect { show(it) }
 ```
 
 Lyrics: `lyricsForVideo(videoId)`, or `lyrics(queue.lyricsBrowseId)` when you already have the queue.
+`syncedLyricsForVideo(videoId)` returns lines with start and end times, or null when the song only has plain lyrics.
 
 Also available: `charts()`, `moodsAndGenres()`, `artistPage()`, `podcastPage()` and
 `browsePage()` for any other shelf page, plus `moreSections`, `moreEpisodes`,
