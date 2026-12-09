@@ -152,16 +152,14 @@ public data class SearchPage(
     val items: List<YTItem> get() = sections.flatMap { it.items }
 }
 
-/** Plain lyrics. [source] is the provider credit, e.g. "Source: Musixmatch". */
+/** Plain lyrics from YouTube Music. */
 public data class Lyrics(
     val text: String,
-    val source: String?,
 )
 
-/** Lyrics timed per line. "♪" lines mark instrumental parts. */
+/** Lyrics from YouTube Music, timed per line. "♪" lines mark instrumental parts. */
 public data class SyncedLyrics(
     val lines: List<LyricLine>,
-    val source: String?,
 )
 
 public data class LyricLine(

@@ -4427,13 +4427,11 @@ public final class com/metrolist/innertubex/pages/LyricLine {
 }
 
 public final class com/metrolist/innertubex/pages/Lyrics {
-	public fun <init> (Ljava/lang/String;Ljava/lang/String;)V
+	public fun <init> (Ljava/lang/String;)V
 	public final fun component1 ()Ljava/lang/String;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/Lyrics;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/Lyrics;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/Lyrics;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/pages/Lyrics;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/Lyrics;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/Lyrics;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getSource ()Ljava/lang/String;
 	public final fun getText ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
@@ -4603,14 +4601,12 @@ public final class com/metrolist/innertubex/pages/SongItem : com/metrolist/inner
 }
 
 public final class com/metrolist/innertubex/pages/SyncedLyrics {
-	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/List;)V
 	public final fun component1 ()Ljava/util/List;
-	public final fun component2 ()Ljava/lang/String;
-	public final fun copy (Ljava/util/List;Ljava/lang/String;)Lcom/metrolist/innertubex/pages/SyncedLyrics;
-	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/SyncedLyrics;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/SyncedLyrics;
+	public final fun copy (Ljava/util/List;)Lcom/metrolist/innertubex/pages/SyncedLyrics;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/pages/SyncedLyrics;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/pages/SyncedLyrics;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getLines ()Ljava/util/List;
-	public final fun getSource ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }

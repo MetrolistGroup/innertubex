@@ -203,7 +203,7 @@ internal object PageParser {
 
     fun lyrics(root: JsonObject): Lyrics? {
         val shelf = root.findObject("musicDescriptionShelfRenderer") ?: return null
-        return Lyrics(shelf["description"].text() ?: return null, shelf["footer"].text())
+        return shelf["description"].text()?.let(::Lyrics)
     }
 
     fun syncedLyrics(root: JsonObject): SyncedLyrics? {
@@ -217,7 +217,7 @@ internal object PageParser {
                     endMillis = cue.s("endTimeMilliseconds")?.toLongOrNull() ?: return@mapNotNull null,
                 )
             }
-        return SyncedLyrics(lines, data.s("sourceMessage")).takeIf { lines.isNotEmpty() }
+        return SyncedLyrics(lines).takeIf { lines.isNotEmpty() }
     }
 
     // Songs without lyrics still get a lyrics tab, marked unselectable.
