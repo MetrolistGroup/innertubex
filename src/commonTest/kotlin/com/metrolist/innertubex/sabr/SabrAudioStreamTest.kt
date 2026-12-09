@@ -1904,7 +1904,7 @@ class SabrAudioStreamTest {
                         requestRetryDelay = {},
                     ).bytes().toList()
                 }
-            assertEquals(3, requests, failure.message)
+            assertEquals(6, requests, failure.message)
         }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

@@ -428,7 +428,7 @@ private class SabrMediaStream(
                         putAll(bootstrap.logDetails(selectedFormat, mediaType))
                     },
             )
-            requestRetryDelay(RETRY_BASE_DELAY_MS shl (consecutiveTransientFailures - 1))
+            requestRetryDelay((RETRY_BASE_DELAY_MS shl (consecutiveTransientFailures - 1)).coerceAtMost(RETRY_MAX_DELAY_MS))
             return true
         }
 
@@ -531,7 +531,7 @@ private class SabrMediaStream(
                         ?.toLongOrNull()
                         ?.times(1_000L)
                         ?.coerceIn(RETRY_BASE_DELAY_MS, RETRY_MAX_DELAY_MS)
-                        ?: (RETRY_BASE_DELAY_MS shl (consecutiveTransientFailures - 1))
+                        ?: (RETRY_BASE_DELAY_MS shl (consecutiveTransientFailures - 1)).coerceAtMost(RETRY_MAX_DELAY_MS)
                 requestRetryDelay(retryDelayMs)
                 return true
             }
@@ -1228,7 +1228,7 @@ private class SabrMediaStream(
         const val MAX_READAHEAD_POLL_INTERVAL_MS = 1_000L
         const val DEFAULT_HEARTBEAT_INTERVAL_MS = 60_000L
         const val MAX_HEARTBEAT_INTERVAL_MS = 60_000L
-        const val MAX_TRANSIENT_RETRIES = 2
+        const val MAX_TRANSIENT_RETRIES = 5
         const val MAX_CONSECUTIVE_REDIRECTS = 5
         const val RETRY_BASE_DELAY_MS = 250L
         const val RETRY_MAX_DELAY_MS = 5_000L
