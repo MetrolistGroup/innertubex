@@ -11,7 +11,6 @@ import com.metrolist.innertubex.models.body.BrowseBody
 import com.metrolist.innertubex.models.body.CreateCommentBody
 import com.metrolist.innertubex.models.body.CreateCommentReplyBody
 import com.metrolist.innertubex.models.body.CreatePlaylistBody
-import com.metrolist.innertubex.models.body.PerformCommentActionBody
 import com.metrolist.innertubex.models.body.DeletePrivatelyOwnedEntityBody
 import com.metrolist.innertubex.models.body.EditPlaylistBody
 import com.metrolist.innertubex.models.body.FeedbackBody
@@ -20,16 +19,15 @@ import com.metrolist.innertubex.models.body.GetSearchSuggestionsBody
 import com.metrolist.innertubex.models.body.GetTranscriptBody
 import com.metrolist.innertubex.models.body.LikeBody
 import com.metrolist.innertubex.models.body.NextBody
+import com.metrolist.innertubex.models.body.PerformCommentActionBody
 import com.metrolist.innertubex.models.body.PlayerBody
 import com.metrolist.innertubex.models.body.PlaylistDeleteBody
 import com.metrolist.innertubex.models.body.ResolveUrlBody
 import com.metrolist.innertubex.models.body.SearchBody
 import com.metrolist.innertubex.models.body.SubscribeBody
 import com.metrolist.innertubex.models.response.ImageUploadResponse
-import com.metrolist.innertubex.utils.parseCookieString
 import com.metrolist.innertubex.utils.encodeQueryComponent
-import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
+import com.metrolist.innertubex.utils.parseCookieString
 import com.metrolist.innertubex.utils.sanitizeCookieString
 import com.metrolist.innertubex.utils.sanitizeVisitorData
 import com.metrolist.innertubex.utils.sha1
@@ -104,6 +102,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -1830,8 +1830,9 @@ class InnerTube(
         action: String,
         requestSession: SessionSnapshot,
     ) = executeMutation("performCommentAction", requestSession) { requestSession ->
-        httpClient.postBounded("comment/perform_comment_action") {
+        postClient(client, requestSession).postBounded("comment/perform_comment_action") {
             ytClient(client, requestSession, setLogin = true)
+            if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
             setBody(
                 PerformCommentActionBody(
                     context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
@@ -1852,16 +1853,20 @@ class InnerTube(
         videoId: String,
         commentText: String,
         requestSession: SessionSnapshot,
-    ) = executeMutation("createComment", requestSession) { requestSession ->
-        httpClient.postBounded("comment/create_comment") {
-            ytClient(client, requestSession, setLogin = true)
-            setBody(
-                CreateCommentBody(
-                    context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
-                    commentText = commentText,
-                    createCommentParams = encodeCreateCommentParams(videoId),
-                ),
-            )
+    ): HttpResponse {
+        require(VIDEO_ID.matches(videoId)) { "Invalid video ID" }
+        return executeMutation("createComment", requestSession) { requestSession ->
+            postClient(client, requestSession).postBounded("comment/create_comment") {
+                ytClient(client, requestSession, setLogin = true)
+                if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
+                setBody(
+                    CreateCommentBody(
+                        context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                        commentText = commentText,
+                        createCommentParams = encodeCreateCommentParams(videoId),
+                    ),
+                )
+            }
         }
     }
 
@@ -1877,8 +1882,9 @@ class InnerTube(
         commentText: String,
         requestSession: SessionSnapshot,
     ) = executeMutation("createCommentReply", requestSession) { requestSession ->
-        httpClient.postBounded("comment/create_comment_reply") {
+        postClient(client, requestSession).postBounded("comment/create_comment_reply") {
             ytClient(client, requestSession, setLogin = true)
+            if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
             setBody(
                 CreateCommentReplyBody(
                     context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
