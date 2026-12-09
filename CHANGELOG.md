@@ -6,15 +6,34 @@ that `0.x` releases may contain breaking API changes.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-09
+
 ### Added
 
 - Parsed page models in `com.metrolist.innertubex.pages`: home, charts, moods and genres, artist, album,
   playlist, podcast, search and up next pages, with `continuationFlow` to load the rest of a list.
 - `lyrics(browseId)` and `lyricsForVideo(videoId)` return a song's plain lyrics from YouTube Music.
 - `syncedLyrics(browseId)` and `syncedLyricsForVideo(videoId)` return lyrics timed per line, when YouTube has them.
+- Authenticated comment creation, replies, and action endpoints preserve delegated account selection
+  and disable authenticated POST redirects.
 - `ContentHints.withStreamCapabilities(allowWebmVideo = false)` leaves WebM video formats out of video
   selection and SABR video variants for hosts such as AVPlayer that cannot play them, so selection can
   fall back to MP4 where available.
+
+### Fixed
+
+- Reject stale player responses when token minting changes the session after the response arrives.
+- Preserve bounded SABR retries when Ktor wraps a response-body I/O failure in cancellation, and
+  retain stream progress and protection state across interrupted responses.
+- Preserve response visitor context for regional browse continuations and reduce repeated
+  configuration and client requests during extraction.
+
+### Changed
+
+- Align Kotlin 2.5.0, Android Gradle Plugin 9.5.3, Ktor 3.6.2, kotlinx.serialization 1.13.0, and Gradle
+  9.9.3 with Metrolist. Update Dokka to 2.3.0 and setup-java to 6.3.0.
+- `withStreamCapabilities` and the explicit-client `toSabrBootstrap` overload gain a WebM capability
+  parameter. Existing compiled consumers must be rebuilt.
 
 ## [0.13.2] - 2026-11-27
 

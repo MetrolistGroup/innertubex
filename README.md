@@ -60,7 +60,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.13.2")
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
 }
 ```
 
@@ -99,7 +99,8 @@ val playlist = client.playlistPage("PL...")
 continuationFlow(playlist!!.items) { client.moreItems(it) }.collect { show(it) }
 ```
 
-Lyrics: `lyricsForVideo(videoId)`, or `lyrics(queue.lyricsBrowseId)` when you already have the queue.
+Use `client.lyricsForVideo(videoId)` to fetch plain lyrics, or
+`queue.lyricsBrowseId?.let { client.lyrics(it) }` when you already have the queue.
 `syncedLyricsForVideo(videoId)` returns lines with start and end times, or null when the song only has plain lyrics.
 
 Also available: `charts()`, `moodsAndGenres()`, `artistPage()`, `podcastPage()` and
