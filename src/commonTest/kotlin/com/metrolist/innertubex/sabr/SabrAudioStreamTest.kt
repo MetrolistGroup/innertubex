@@ -5,6 +5,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.header
+import io.ktor.client.statement.HttpResponsePipeline
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.OutgoingContent
@@ -1882,29 +1883,44 @@ class SabrAudioStreamTest {
     fun persistentMidBodyTransportErrorsStopAfterTransientRetryLimit() =
         runBlocking {
             var requests = 0
+            var retries = 0
             val engine =
                 MockEngine {
                     requests++
-                    val channel = ByteChannel(autoFlush = true)
-                    launch {
-                        channel.cancel(IOException("persistent network drop"))
-                    }
                     respond(
-                        content = channel,
+                        content = umpPart(UmpPartType.NEXT_REQUEST_POLICY, nextRequestPolicy(0)),
                         status = HttpStatusCode.OK,
                         headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"),
                     )
                 }
+            val client = HttpClient(engine)
+            // Fail at the reader after Ktor has copied the response, so the drop cannot race with EOF.
+            client.responsePipeline.intercept(HttpResponsePipeline.After) {
+                val channel = subject.response as ByteReadChannel
+                val body =
+                    object : ByteReadChannel by channel {
+                        override val isClosedForRead = false
 
-            val failure =
-                assertFailsWith<SabrProtocolException> {
-                    SabrAudioStream(
-                        httpClient = HttpClient(engine),
-                        bootstrap = bootstrap(),
-                        requestRetryDelay = {},
-                    ).bytes().toList()
-                }
-            assertEquals(6, requests, failure.message)
+                        override suspend fun awaitContent(min: Int): Boolean =
+                            channel.awaitContent(min) || throw IOException("persistent network drop")
+                    }
+                proceedWith(subject.copy(response = body))
+            }
+
+            try {
+                val failure =
+                    assertFailsWith<SabrProtocolException> {
+                        SabrAudioStream(
+                            httpClient = client,
+                            bootstrap = bootstrap(),
+                            requestRetryDelay = { retries++ },
+                        ).bytes().toList()
+                    }
+                assertEquals(6, requests, failure.message)
+                assertEquals(5, retries, failure.message)
+            } finally {
+                client.close()
+            }
         }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
