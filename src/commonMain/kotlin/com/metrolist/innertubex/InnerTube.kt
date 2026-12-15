@@ -1996,14 +1996,21 @@ class InnerTube(
         client: YouTubeClient,
         playlistId: String,
         videoId: String,
+    ) = addToPlaylist(client, playlistId, listOf(videoId))
+
+    suspend fun addToPlaylist(
+        client: YouTubeClient,
+        playlistId: String,
+        videoIds: List<String>,
     ) = executeMutation("addToPlaylist") { requestSession ->
+        require(videoIds.isNotEmpty()) { "Video IDs must not be empty" }
         postClient(client, requestSession).postBounded("browse/edit_playlist") {
             ytClient(client, requestSession, setLogin = true)
             setBody(
                 EditPlaylistBody(
                     client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
                     playlistId.removePrefix("VL"),
-                    listOf(Action.addVideoAction(addedVideoId = videoId)),
+                    videoIds.map(Action::addVideoAction),
                 ),
             )
         }
