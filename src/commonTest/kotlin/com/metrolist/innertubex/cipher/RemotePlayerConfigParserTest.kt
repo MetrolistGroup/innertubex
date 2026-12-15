@@ -56,7 +56,7 @@ class RemotePlayerConfigParserTest {
     }
 
     @Test
-    fun parsesZemerEntryAndAlias() {
+    fun parsesFaradayEntryAndAlias() {
         val result =
             assertIs<RemotePlayerConfigParser.ParseResult.Success>(
                 RemotePlayerConfigParser.parse(

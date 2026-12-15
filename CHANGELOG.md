@@ -624,7 +624,7 @@ that `0.x` releases may contain breaking API changes.
 
 - Android and JVM Kotlin Multiplatform InnerTubeX client.
 - Session-safe authenticated requests and account operations.
-- Player cipher handling with Faraday/Zemer, EJS, and parser fallbacks.
+- Player cipher handling with Faraday, EJS, and parser fallbacks.
 - Experimental SABR audio/video transport with bounded UMP parsing.
 - Streaming YouTube Music uploads without full-file buffering.
 - JitPack publication, API compatibility validation, and CI gates.

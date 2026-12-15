@@ -27,10 +27,10 @@ import kotlin.time.Clock
 import kotlin.time.TimeSource
 
 /**
- * Runtime store for Faraday/Zemer-style player configs.
+ * Runtime store for Faraday player configs.
  *
  * The store deliberately separates the normal six-hour refresh from the two
- * failure-triggered refreshes used by Zemer: an unknown player hash and a CDN
+ * failure-triggered refreshes: an unknown player hash and a CDN
  * rejection. Both failure paths are single-flight and rate-limited so a bad
  * player rotation cannot create a request storm.
  */
