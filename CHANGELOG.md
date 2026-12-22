@@ -21,6 +21,11 @@ that `0.x` releases may contain breaking API changes.
   SABR starts do not block their first request, and split `SabrMediaStream` response handling into smaller
   methods for Android ART JIT compilation.
 
+### Fixed
+
+- Stream URLs no longer count as expired on a device whose clock runs hours ahead. The deadline in a URL is now
+  converted to the device's clock with the `Date` header of the player response.
+
 ## [0.14.0] - 2026-12-09
 
 ### Added

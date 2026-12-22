@@ -1981,6 +1981,7 @@ class InnerTubeExtractor internal constructor(
             formats.filter { format -> format.url?.let { isAllowedMediaUrl(it) && !it.hasNParameter() } == true }
         }.also { diagnostics.ensureSessionCurrent() }
 
+    /** The earliest known deadline on this device's clock, which is what every caller compares it with. */
     private fun streamExpiry(
         result: ClientResult,
         vararg urls: String?,
@@ -1996,7 +1997,10 @@ class InnerTubeExtractor internal constructor(
                         .map { it.second }
                 (parsed.parameters.getAll("expire").orEmpty() + pathExpiry)
                     .mapNotNull { value -> value.toLongOrNull()?.takeIf { it > 0 } }
-                    .mapNotNull { epochSeconds -> runCatching { Instant.fromEpochSeconds(epochSeconds) }.getOrNull() }
+                    // URLs carry server time, so a device clock hours ahead would make every fresh stream look expired.
+                    .mapNotNull { epochSeconds ->
+                        runCatching { Instant.fromEpochSeconds(epochSeconds + result.clockAheadSeconds) }.getOrNull()
+                    }
             }
         val lifetime =
             result.response.streamingData

@@ -659,6 +659,9 @@ class InnerTube(
             }
         }
 
+    private fun HttpResponse.serverEpochSeconds(): Long? =
+        headers[HttpHeaders.Date]?.let { runCatching { it.fromHttpToGmtDate().timestamp / 1_000 }.getOrNull() }
+
     private fun HttpResponse.retryAfterMillis(): Long? {
         if (status.value != 429 && status.value != 503) return null
         val value = headers[HttpHeaders.RetryAfter]?.trim()?.takeIf(String::isNotEmpty) ?: return null
@@ -1011,12 +1014,23 @@ class InnerTube(
         requestSession: SessionSnapshot,
         encryptedHostFlags: String?,
         maxBytes: Int,
+        onServerTime: (epochSeconds: Long) -> Unit = {},
     ): String =
         withSessionBoundRequest(requestSession) {
             timedPlayerRequest(client) {
                 val masked = playerFieldMaskEnabled
                 try {
-                    extractionPlayerText(client, videoId, signatureTimestamp, poToken, requestSession, encryptedHostFlags, maxBytes, masked)
+                    extractionPlayerText(
+                        client,
+                        videoId,
+                        signatureTimestamp,
+                        poToken,
+                        requestSession,
+                        encryptedHostFlags,
+                        maxBytes,
+                        masked,
+                        onServerTime,
+                    )
                 } catch (e: InnerTubeHttpException) {
                     if (!masked || e.status != HttpStatusCode.BadRequest) throw e
                     // A schema change could invalidate the mask; never let that break playback.
@@ -1029,6 +1043,7 @@ class InnerTube(
                         encryptedHostFlags,
                         maxBytes,
                         false,
+                        onServerTime,
                     ).also {
                         playerFieldMaskEnabled = false
                         logger.w(TAG, "player field mask rejected, disabled for this instance")
@@ -1046,6 +1061,7 @@ class InnerTube(
         encryptedHostFlags: String?,
         maxBytes: Int,
         fieldMask: Boolean,
+        onServerTime: (epochSeconds: Long) -> Unit,
     ): String =
         postClient(client, requestSession)
             .preparePost("player") {
@@ -1062,6 +1078,7 @@ class InnerTube(
                     response.bodyAsChannel().cancel(null)
                     throw InnerTubeHttpException("player:${client.clientName}", response.status)
                 }
+                response.serverEpochSeconds()?.let(onServerTime)
                 response.bodyAsTextLimited(maxBytes)
             }
 
@@ -1200,6 +1217,7 @@ class InnerTube(
         signatureTimestamp: Int?,
         requestSession: SessionSnapshot,
         bearerToken: String,
+        onServerTime: (epochSeconds: Long) -> Unit = {},
     ): String? =
         withSessionBoundRequest(requestSession) {
             require(bearerToken.length in 1..4096 && bearerToken.all { it.code in 0x21..0x7e }) {
@@ -1241,6 +1259,7 @@ class InnerTube(
                         response.bodyAsChannel().cancel(null)
                         null
                     } else {
+                        response.serverEpochSeconds()?.let(onServerTime)
                         response.bodyAsTextLimited(MAX_TV_BEARER_RESPONSE_BYTES)
                     }
                 }

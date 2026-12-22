@@ -415,6 +415,7 @@ internal class PlayerClientDirector(
                         useSabr = client.useSabr,
                         visitorData = attempt.receipt.visitorData,
                         responseReceivedAtEpochSeconds = attempt.receipt.receivedAtEpochSeconds,
+                        clockAheadSeconds = attempt.receipt.clockAheadSeconds,
                     )
                 if (result.profileId in excludedClients) {
                     logger.d(
@@ -647,6 +648,7 @@ internal class PlayerClientDirector(
                     bearerAuthenticated = true,
                     visitorData = attempt.receipt.visitorData,
                     responseReceivedAtEpochSeconds = attempt.receipt.receivedAtEpochSeconds,
+                    clockAheadSeconds = attempt.receipt.clockAheadSeconds,
                 ),
             ),
             failures,
@@ -1119,6 +1121,7 @@ internal class PlayerClientDirector(
         bearerToken: String? = null,
     ): PlayerResponseReceipt? {
         val startTime = Clock.System.now().toEpochMilliseconds()
+        var serverEpochSeconds: Long? = null
         val payload =
             if (bearerToken != null) {
                 innerTube.playerWithTvBearerSessionBound(
@@ -1127,6 +1130,7 @@ internal class PlayerClientDirector(
                     signatureTimestamp = signatureTimestamp,
                     requestSession = requestSession,
                     bearerToken = bearerToken,
+                    onServerTime = { serverEpochSeconds = it },
                 ) ?: return null
             } else {
                 // Non-2xx responses throw InnerTubeHttpException before their bodies are read.
@@ -1138,6 +1142,7 @@ internal class PlayerClientDirector(
                     requestSession = requestSession,
                     encryptedHostFlags = encryptedHostFlags,
                     maxBytes = MAX_PLAYER_RESPONSE_BYTES,
+                    onServerTime = { serverEpochSeconds = it },
                 )
             }
         val receivedAtEpochSeconds = now().epochSeconds
@@ -1145,7 +1150,12 @@ internal class PlayerClientDirector(
             withContext(Dispatchers.Default) {
                 parsePlayerResponse(payload, videoId, client, startTime)
             } ?: return null
-        return PlayerResponseReceipt(response, requestSession.visitorData, receivedAtEpochSeconds)
+        return PlayerResponseReceipt(
+            response = response,
+            visitorData = requestSession.visitorData,
+            receivedAtEpochSeconds = receivedAtEpochSeconds,
+            clockAheadSeconds = serverEpochSeconds?.let { receivedAtEpochSeconds - it } ?: 0L,
+        )
     }
 
     @OptIn(ExperimentalSerializationApi::class)
@@ -1555,6 +1565,8 @@ internal data class PlayerResponseReceipt(
     val response: PlayerResponse,
     val visitorData: String?,
     val receivedAtEpochSeconds: Long,
+    /** How far this device's clock runs ahead of the server's, negative when it runs behind. */
+    val clockAheadSeconds: Long = 0L,
 ) {
     override fun toString(): String = "PlayerResponseReceipt(receivedAtEpochSeconds=$receivedAtEpochSeconds)"
 }
