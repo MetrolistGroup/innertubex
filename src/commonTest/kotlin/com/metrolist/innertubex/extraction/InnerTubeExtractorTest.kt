@@ -3161,6 +3161,57 @@ class InnerTubeExtractorTest {
         }
 
     @Test
+    fun urlExpiryFollowsTheServerClockWhenTheDeviceClockIsWrong() =
+        runBlocking {
+            val sabrManifest = assertNotNull(PlaybackClientCatalog.findManifest("VISIONOS_SABR"))
+            val sabrFallback =
+                object : ClientFallbackStrategy {
+                    override fun resolveClients(hints: ContentHints) = listOf(sabrManifest.client)
+
+                    override fun selectClients(request: ClientSelectionRequest) =
+                        ClientSelectionResult(listOf(SelectedClient(sabrManifest.client, sabrManifest)))
+                }
+            // The server says 1970-01-01 10:00:00 and its URLs last one more minute.
+            val fresh =
+                listOf(
+                    DIRECT_RESPONSE.replace("expire=9999999999", "expire=36060") to DirectFallback,
+                    PROGRESSIVE_RESPONSE.replace("expire=9999999999", "expire=36060") to ProgressiveFallback,
+                    SABR_RESPONSE.replace("videoplayback?sabr=1", "videoplayback?sabr=1&expire=36060") to sabrFallback,
+                )
+            for (ahead in listOf(8.hours, (-8).hours)) {
+                val deviceNow = Instant.fromEpochSeconds(36_000) + ahead
+                for ((index, case) in fresh.withIndex()) {
+                    for (expired in listOf(false, true)) {
+                        val body = if (expired) case.first.replace("expire=36060", "expire=35999") else case.first
+                        val client = jsonClient(body, HttpHeaders.Date to "Thu, 01 Jan 1970 10:00:00 GMT")
+                        val tube = InnerTube(client, retryDelay = {})
+                        try {
+                            val result =
+                                runCatching {
+                                    makeExtractor(
+                                        client,
+                                        tube,
+                                        CountingParser(),
+                                        case.second,
+                                        AudioOnlyCipherService,
+                                        now = { deviceNow },
+                                    ).extract("video", ContentHints().withStreamCapabilities(allowProgressive = true))
+                                }
+                            if (expired) {
+                                assertTrue(result.exceptionOrNull() is StreamResolveException, "case $index, $ahead")
+                            } else {
+                                assertEquals(deviceNow + 60.seconds, assertNotNull(result.getOrThrow()).expiresAt, "case $index, $ahead")
+                            }
+                        } finally {
+                            tube.close()
+                            client.close()
+                        }
+                    }
+                }
+            }
+        }
+
+    @Test
     fun boundedProbeCannotReturnAStreamThatExpiredWhileItWaited() =
         runBlocking {
             var currentTime = Instant.fromEpochSeconds(1000)
@@ -3484,14 +3535,17 @@ class InnerTubeExtractorTest {
             logger = logger,
         )
 
-    private fun jsonClient(body: String) =
-        HttpClient(
-            MockEngine {
-                respond(body, HttpStatusCode.OK, headersOf("Content-Type", "application/json"))
-            },
-        ) {
-            install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
-        }
+    private fun jsonClient(
+        body: String,
+        vararg extraHeaders: Pair<String, String>,
+    ) = HttpClient(
+        MockEngine {
+            val headers = extraHeaders.map { (name, value) -> name to listOf(value) }.toTypedArray()
+            respond(body, HttpStatusCode.OK, headersOf("Content-Type" to listOf("application/json"), *headers))
+        },
+    ) {
+        install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
+    }
 
     private class CountingParser(
         private val playerUrl: String = "https://www.youtube.com/s/player/test/base.js",
