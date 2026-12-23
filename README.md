@@ -33,6 +33,7 @@ InnerTubeX powers YouTube API access and stream extraction in a growing number o
 | [Muzza](https://github.com/Maloy-Android/Muzza) | ![Stars](https://img.shields.io/github/stars/Maloy-Android/Muzza) | ![Downloads](https://img.shields.io/github/downloads/Maloy-Android/Muzza/total) |
 | [N-Zik](https://github.com/N-Zik-Group/N-Zik) | ![Stars](https://img.shields.io/github/stars/N-Zik-Group/N-Zik) | ![Downloads](https://img.shields.io/github/downloads/N-Zik-Group/N-Zik/total) |
 | [OpenTune](https://github.com/justshivv/Opentune) | ![Stars](https://img.shields.io/github/stars/justshivv/Opentune) | ![Downloads](https://img.shields.io/github/downloads/justshivv/Opentune/total) |
+| [Legato](https://github.com/grayguava/legato) | ![Stars](https://img.shields.io/github/stars/grayguava/legato) | ![Downloads](https://img.shields.io/github/downloads/grayguava/legato/total) |
 | [Natune](https://github.com/NatuneGroup/Natune) | ![Stars](https://img.shields.io/github/stars/NatuneGroup/Natune) | ![Downloads](https://img.shields.io/github/downloads/NatuneGroup/Natune/total) |
 | [Sonora](https://github.com/gero-dev/sonora) | ![Stars](https://img.shields.io/github/stars/gero-dev/sonora) | ![Downloads](https://img.shields.io/github/downloads/gero-dev/sonora/total) |
 | [PixelMusic](https://github.com/Saurav-02/PixelMusic) | ![Stars](https://img.shields.io/github/stars/Saurav-02/PixelMusic) | ![Downloads](https://img.shields.io/github/downloads/Saurav-02/PixelMusic/total) |
