@@ -618,10 +618,6 @@ public abstract interface class com/metrolist/innertubex/extraction/TvBearerCred
 }
 
 public final class com/metrolist/innertubex/extraction/WatchReporter {
-	public static final field FIRST_FLUSH_MS J
-	public static final field FLUSH_INTERVAL_MS J
-	public static final field MAX_STEP_MS J
-	public static final field TAG Ljava/lang/String;
 	public fun <init> (Lcom/metrolist/innertubex/InnerTube;Lkotlinx/coroutines/CoroutineScope;Lcom/metrolist/innertubex/extraction/PlaybackTrackingData;Ljava/lang/Integer;Lcom/metrolist/innertubex/models/YouTubeClient;Lcom/metrolist/innertubex/InnerTubeLogger;)V
 	public synthetic fun <init> (Lcom/metrolist/innertubex/InnerTube;Lkotlinx/coroutines/CoroutineScope;Lcom/metrolist/innertubex/extraction/PlaybackTrackingData;Ljava/lang/Integer;Lcom/metrolist/innertubex/models/YouTubeClient;Lcom/metrolist/innertubex/InnerTubeLogger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun flush (Z)V
@@ -630,8 +626,6 @@ public final class com/metrolist/innertubex/extraction/WatchReporter {
 }
 
 public final class com/metrolist/innertubex/extraction/YouTubeStreams {
-	public static final field LAST_RESORT_CLIENT Ljava/lang/String;
-	public static final field TAG Ljava/lang/String;
 	public fun <init> (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/extraction/TokenProvider;Lcom/metrolist/innertubex/InnerTubeLogger;Lcom/metrolist/innertubex/cipher/PlayerConfigRepository;)V
 	public synthetic fun <init> (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/extraction/TokenProvider;Lcom/metrolist/innertubex/InnerTubeLogger;Lcom/metrolist/innertubex/cipher/PlayerConfigRepository;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -639,6 +633,12 @@ public final class com/metrolist/innertubex/extraction/YouTubeStreams {
 	public final fun prewarm (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun resolve (Ljava/lang/String;Lcom/metrolist/innertubex/extraction/ContentHints;Lcom/metrolist/innertubex/extraction/AudioQuality;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun resolve$default (Lcom/metrolist/innertubex/extraction/YouTubeStreams;Ljava/lang/String;Lcom/metrolist/innertubex/extraction/ContentHints;Lcom/metrolist/innertubex/extraction/AudioQuality;Ljava/util/Set;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/metrolist/innertubex/extraction/YouTubeStreamsKt {
+	public static final field LAST_RESORT_CLIENT Ljava/lang/String;
+	public static final field YOUTUBE_STREAMS_TAG Ljava/lang/String;
+	public static final fun getHLS_TYPES ()Ljava/util/List;
 }
 
 public abstract interface class com/metrolist/innertubex/extraction/YtConfigParser {
@@ -5997,8 +5997,6 @@ public final class com/metrolist/innertubex/youtube/YouTubeActionRejectedExcepti
 }
 
 public final class com/metrolist/innertubex/youtube/YouTubePages {
-	public static final field MAX_PAGE_BYTES I
-	public static final field MAX_SUGGESTIONS_BYTES I
 	public fun <init> (Lcom/metrolist/innertubex/InnerTube;)V
 	public final fun account (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun captions (Lcom/metrolist/innertubex/youtube/CaptionTrack;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

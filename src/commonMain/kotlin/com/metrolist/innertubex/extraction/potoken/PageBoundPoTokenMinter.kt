@@ -3,12 +3,12 @@ package com.metrolist.innertubex.extraction.potoken
 import com.metrolist.innertubex.bodyAsTextLimited
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.expectSuccess
-import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.HttpStatement
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -17,6 +17,8 @@ import io.ktor.http.isSuccess
 import io.ktor.utils.io.cancel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -34,19 +36,24 @@ public class PageBoundPoTokenMinter private constructor(
 ) {
     private val pageGeneration = runtime.pageGeneration
 
+    // Every call reads its result from the same place in the page.
+    private val generateMutex = Mutex()
+
     /** True once the attestation ran out or its page reloaded. */
     public val isExpired: Boolean
         get() = Clock.System.now().toEpochMilliseconds() >= expiresAtMs || runtime.pageGeneration != pageGeneration
 
     /** Mints a token bound to [identifier]: visitor data for player requests, a video ID for media requests. */
     public suspend fun generate(identifier: String): String =
-        u8ToBase64(
-            runtime.runPromise(
-                resultName = "__innertubexToken",
-                promise = "obtainPoToken(${stringToU8(identifier)})",
-                onValue = """Array.from(value).join(",")""",
-            ),
-        )
+        generateMutex.withLock {
+            u8ToBase64(
+                runtime.runPromise(
+                    resultName = "__innertubexToken",
+                    promise = "obtainPoToken(${stringToU8(identifier)})",
+                    onValue = """Array.from(value).join(",")""",
+                ),
+            )
+        }
 
     public companion object {
         private const val REQUEST_KEY = "O43z0dpjhgX20SCx4KAo"
@@ -78,7 +85,7 @@ public class PageBoundPoTokenMinter private constructor(
             try {
                 val page =
                     directClient
-                        .get("https://www.youtube.com/watch") {
+                        .prepareGet("https://www.youtube.com/watch") {
                             parameter("v", videoId)
                             parameter("app", "desktop")
                             header(HttpHeaders.UserAgent, userAgent)
@@ -90,7 +97,7 @@ public class PageBoundPoTokenMinter private constructor(
                 val interpreterUrl = requireTrustedAttestationInterpreterUrl(parseAttestationInterpreterUrl(attestation.challenge))
                 val interpreter =
                     directClient
-                        .get(interpreterUrl) { header(HttpHeaders.UserAgent, userAgent) }
+                        .prepareGet(interpreterUrl) { header(HttpHeaders.UserAgent, userAgent) }
                         .limitedBody("interpreter", INTERPRETER_BODY_LIMIT_BYTES)
                 val challengeData = parseAttestationChallengeData(attestation.challenge, interpreter)
                 val botguardResponse =
@@ -105,7 +112,7 @@ public class PageBoundPoTokenMinter private constructor(
                     )
                 val integrityBody =
                     directClient
-                        .post("https://www.youtube.com/api/jnn/v1/GenerateIT") {
+                        .preparePost("https://www.youtube.com/api/jnn/v1/GenerateIT") {
                             contentType(ContentType.parse("application/json+protobuf"))
                             header(HttpHeaders.Accept, "application/json")
                             header(HttpHeaders.UserAgent, userAgent)
@@ -131,16 +138,18 @@ public class PageBoundPoTokenMinter private constructor(
     }
 }
 
-private suspend fun HttpResponse.limitedBody(
+/** Streams the body, since a plain call would hold all of it in memory before the limit applies. */
+private suspend fun HttpStatement.limitedBody(
     name: String,
     maxBytes: Int,
-): String {
-    if (!status.isSuccess()) {
-        bodyAsChannel().cancel(null)
-        throw PoTokenException("BotGuard $name request failed with HTTP ${status.value}")
+): String =
+    execute { response ->
+        if (!response.status.isSuccess()) {
+            response.bodyAsChannel().cancel(null)
+            throw PoTokenException("BotGuard $name request failed with HTTP ${response.status.value}")
+        }
+        response.bodyAsTextLimited(maxBytes).ifBlank { throw PoTokenException("BotGuard $name response is empty") }
     }
-    return bodyAsTextLimited(maxBytes).ifBlank { throw PoTokenException("BotGuard $name response is empty") }
-}
 
 @Serializable
 private data class JavaScriptResult(

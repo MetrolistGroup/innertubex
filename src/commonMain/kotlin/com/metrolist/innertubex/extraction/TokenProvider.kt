@@ -50,6 +50,7 @@ public interface TokenProvider {
 
     public suspend fun invalidateAttestation() {}
 
+    /** Releases runtimes and cached tokens, for example while the app is idle. A later request starts them again. */
     public suspend fun close() {}
 }
 

@@ -19,6 +19,9 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private const val MAX_PAGE_BYTES = 4 * 1024 * 1024
+private const val MAX_SUGGESTIONS_BYTES = 256 * 1024
+
 public enum class YouTubeSearchFilter(
     internal val params: String?,
 ) {
@@ -60,6 +63,9 @@ public class YouTubeActionRejectedException internal constructor(
  *
  * Requests use the session of [innerTube], signed in when it has a login. Failed requests throw
  * [InnerTubeHttpException], with status 401 when an account action is called while signed out.
+ *
+ * Tokens and settings on a page belong to the account that loaded it. Drop them when [innerTube] switches accounts,
+ * since an action always runs as the current one.
  */
 public class YouTubePages(
     private val innerTube: InnerTube,
@@ -308,11 +314,6 @@ public class YouTubePages(
         requireSuccess(operation)
         val status = bodyAsJsonObjectLimited(MAX_PAGE_BYTES).string("actionResult", "status")
         if (status != null && status != "STATUS_SUCCEEDED") throw YouTubeActionRejectedException(operation)
-    }
-
-    private companion object {
-        const val MAX_PAGE_BYTES = 4 * 1024 * 1024
-        const val MAX_SUGGESTIONS_BYTES = 256 * 1024
     }
 }
 

@@ -99,8 +99,11 @@ when (val playable = streams.resolve(videoId, ContentHints(wantVideo = true, sab
     is PlayableStream.Hls -> playHls(playable.url)
     is PlayableStream.Sabr -> {
         // Each flow is one track. Seek by collecting a new one from another position.
-        playable.audio(startMs = 0, playbackPositionMs = { player.position }).collect { chunk -> feedAudio(chunk) }
-        playable.video(playable.videoVariants.last(), startMs = 0).collect { chunk -> feedVideo(chunk) }
+        val position = { player.positionMs }
+        coroutineScope {
+            launch { playable.audio(playbackPositionMs = position).collect { feedAudio(it) } }
+            launch { playable.video(playable.videoVariants.last(), playbackPositionMs = position).collect { feedVideo(it) } }
+        }
     }
 }
 ```

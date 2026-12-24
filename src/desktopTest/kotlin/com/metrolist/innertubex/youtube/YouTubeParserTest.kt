@@ -92,7 +92,7 @@ class YouTubeParserTest {
     fun `comments join entities to their threads`() {
         val page = CommentParser.parse(fixture("comments"), "dQw4w9WgXcQ")
         assertTrue(page.comments.size >= 4)
-        val comment = page.comments.first { it.id == "UgzKYksqeQ5gA3t0g0F4AaABAg" }
+        val comment = page.comments.first { it.id == "Ugz00000000000000014AaABAg" }
         assertTrue(comment.author.startsWith("@viewer"))
         assertTrue(comment.body.text.startsWith("Comment number"))
         assertEquals("112K", comment.likesText)
@@ -327,5 +327,41 @@ class YouTubeParserTest {
             listOf(AccountSetting("402", "Subscriptions", "Notify me", true, "SUBS")),
             NotificationParser.settings(Json.parseToJsonElement(json)),
         )
+    }
+
+    @Test
+    fun `counts include the account's own like`() {
+        fun page(state: String) =
+            """{"items":[{"commentViewModel":{"commentKey":"c","toolbarStateKey":"s"}}],"frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+            {"entityKey":"c","payload":{"commentEntityPayload":{"properties":{"commentId":"1"},"toolbar":{"likeCountLiked":"2","likeCountNotliked":"1"}}}},
+            {"entityKey":"s","payload":{"engagementToolbarStateEntityPayload":{"likeState":"$state"}}}]}}}"""
+
+        fun count(state: String) =
+            CommentParser
+                .parse(Json.parseToJsonElement(page(state)), "v")
+                .comments
+                .single()
+                .likesText
+        assertEquals("2", count("TOOLBAR_LIKE_STATE_LIKED"))
+        assertEquals("1", count("TOOLBAR_LIKE_STATE_INDIFFERENT"))
+    }
+
+    @Test
+    fun `the queue points at the playing video past rows it drops`() {
+        val json =
+            """{"contents":{"twoColumnWatchNextResults":{"playlist":{"playlist":{"playlistId":"PL","contents":[{"playlistPanelVideoRenderer":{"title":{"simpleText":"gone"}}},
+            {"playlistPanelVideoRenderer":{"videoId":"a","title":{"simpleText":"A"}}},{"playlistPanelVideoRenderer":{"videoId":"b","title":{"simpleText":"B"},"selected":true}}]}}}}}"""
+        val queue = checkNotNull(WatchParser.parse("b", Json.parseToJsonElement(json)).queue)
+        assertEquals("b", queue.items[queue.currentIndex].id)
+    }
+
+    @Test
+    fun `a channel finds its own subscription among several`() {
+        val id = "UCuAXFkgsw1L7xaCfnd5JJOw"
+        assertEquals("EhhVQ3VBWEZrZ3N3MUw3eGFDZm5kNUpKT3cgMygB", WatchParser.subscriptionKey(id))
+        val json =
+            """{"frameworkUpdates":{"entityBatchUpdate":{"mutations":[{"payload":{"subscriptionStateEntity":{"key":"other","subscribed":false}}},
+            {"payload":{"subscriptionStateEntity":{"key":"${WatchParser.subscriptionKey(id)}","subscribed":true}}}]}}}"""
+        assertTrue(ChannelParser.channel(id, ChannelTab.HOME, Json.parseToJsonElement(json)).subscribed)
     }
 }

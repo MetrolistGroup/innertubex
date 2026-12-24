@@ -101,6 +101,17 @@ class PoTokenMintCacheTest {
         }
 
     @Test
+    fun aReleasedCacheMintsAgain() =
+        runTest {
+            // Hosts release the provider while idle and keep using it afterwards.
+            val cache = cache()
+            cache.get(request())
+            cache.invalidate()
+            assertNull(cache.peek(request()))
+            assertEquals("v2", cache.get(request())?.streamingDataToken)
+        }
+
+    @Test
     fun invalidatingRestartsARunningMint() =
         runTest {
             val gate = CompletableDeferred<Unit>()

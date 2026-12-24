@@ -5,12 +5,16 @@ import com.metrolist.innertubex.extraction.PoTokenResult
 import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.extraction.TokenProviderCapabilities
 import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
+import com.metrolist.innertubex.w
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
+
+private const val PAGE_BOUND_TOKEN_PROVIDER_TAG = "PageBoundTokenProvider"
 
 /**
  * Mints PO tokens in a browser page the host keeps alive, such as a hidden WKWebView. On Android use
@@ -22,7 +26,7 @@ public class PageBoundTokenProvider(
     private val runtime: PageBoundPoTokenJavaScriptRuntime,
     private val httpClient: HttpClient,
     private val userAgent: String,
-    logger: InnerTubeLogger = InnerTubeLogger.NONE,
+    private val logger: InnerTubeLogger = InnerTubeLogger.NONE,
 ) : TokenProvider {
     private var minter: PageBoundPoTokenMinter? = null
     private var playerRequestToken: String? = null
@@ -41,8 +45,21 @@ public class PageBoundTokenProvider(
             reset = {
                 minter = null
                 playerRequestToken = null
+                resetRuntime()
             },
         )
+
+    /** A page that cannot be reset is reported by the next mint, which needs it. */
+    private suspend fun resetRuntime() {
+        if (!runtime.available) return
+        try {
+            runtime.reset()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logger.w(PAGE_BOUND_TOKEN_PROVIDER_TAG, "Page-bound runtime reset failed (${error::class.simpleName})")
+        }
+    }
 
     private suspend fun createMinter(request: PoTokenMintCache.Request): PageBoundPoTokenMinter {
         minter = null
@@ -81,10 +98,7 @@ public class PageBoundTokenProvider(
         cookie: String?,
     ): PoTokenResult? = cache.get(request(videoId, visitorData, cookie))
 
-    override suspend fun invalidateAttestation() {
-        cache.invalidate()
-        if (runtime.available) runtime.reset()
-    }
+    override suspend fun invalidateAttestation(): Unit = cache.invalidate()
 
     override suspend fun close(): Unit = cache.invalidate()
 

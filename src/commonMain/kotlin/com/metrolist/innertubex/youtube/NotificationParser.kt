@@ -56,7 +56,7 @@ internal object NotificationParser {
                         entry.string("navigationEndpoint", "browseEndpoint", "browseId")?.takeIf { it.startsWith("UC") }
                             ?: return@mapNotNull null,
                     name = entry.text("formattedTitle") ?: return@mapNotNull null,
-                    avatar = entry.largestImage("thumbnail", "thumbnails") ?: return@mapNotNull null,
+                    avatar = entry.largestImage("thumbnail", "thumbnails"),
                     hasNew = entry.string("presentationStyle").orEmpty().endsWith("_NEW_CONTENT"),
                     isLive = entry.bool("badges", "liveBroadcasting") == true,
                 )

@@ -34,6 +34,8 @@ that `0.x` releases may contain breaking API changes.
 
 ### Fixed
 
+- Every signed-in request of a brand-account session names the account with `X-Goog-PageId`. Browse, search, like,
+  subscribe and playlist requests left it out unless the session also had a `dataSyncId`.
 - Every request failed with HTTP 400 on devices whose locale YouTube does not know, such as English in Poland (`en-PL`)
   or any locale with a unit preference (`pl-PL-u-mu-celsius`). The default locale is now mapped to a known language.
 - A blank language no longer produces an invalid `Accept-Language` header or an empty `hl` in the `PREF` cookie.

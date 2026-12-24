@@ -1,8 +1,11 @@
 package com.metrolist.innertubex.youtube
 
 import kotlinx.serialization.json.JsonElement
+import kotlin.io.encoding.Base64
 
 internal object WatchParser {
+    private val SUBSCRIPTION_KEY_END = byteArrayOf(0x20, 0x33, 0x28, 0x01)
+
     fun parse(
         videoId: String,
         root: JsonElement,
@@ -24,6 +27,7 @@ internal object WatchParser {
                 .array()
                 .map { it.at("itemSectionRenderer") }
                 .firstOrNull { it.string("sectionIdentifier") == "comment-item-section" }
+        val likeStatus = likeStatus(root, likes)
         return WatchPage(
             videoId = videoId,
             title = primary.text("title").orEmpty(),
@@ -36,9 +40,10 @@ internal object WatchParser {
             subscribersText = owner.text("subscriberCountText"),
             subscribed = subscriptionState(root, subscribe.string("subscribedEntityKey")) ?: (subscribe.bool("subscribed") == true),
             notifications = NotificationParser.level(subscribe),
-            likeStatus = likeStatus(root, likes),
+            likeStatus = likeStatus,
             likesText =
-                likes.text("likeCountEntity", "likeCountIfIndifferent")
+                likes.text("likeCountEntity", "likeCountIfLiked").takeIf { likeStatus == LikeStatus.LIKE }
+                    ?: likes.text("likeCountEntity", "likeCountIfIndifferent")
                     ?: likes.at("likeButtonViewModel").find("defaultButtonViewModel").string("buttonViewModel", "title"),
             commentsCountText = panel.text("header", "engagementPanelTitleHeaderRenderer", "contextualInfo"),
             commentsToken = FeedParser.continuationToken(panel.at("content")) ?: FeedParser.continuationToken(inlineComments),
@@ -74,6 +79,10 @@ internal object WatchParser {
 
     fun mutations(root: JsonElement?): List<JsonElement> = root.array("frameworkUpdates", "entityBatchUpdate", "mutations")
 
+    /** The key YouTube gives the subscription state of [channelId]: a small protobuf message around the ID. */
+    fun subscriptionKey(channelId: String): String =
+        Base64.UrlSafe.encode(byteArrayOf(0x12, channelId.length.toByte()) + channelId.encodeToByteArray() + SUBSCRIPTION_KEY_END)
+
     /** Signed-in pages deliver the real state as an entity and leave the button on its signed-out default. */
     fun subscriptionState(
         root: JsonElement?,
@@ -99,13 +108,13 @@ internal object WatchParser {
 
     private fun queue(playlist: JsonElement?): PlaylistQueue? {
         val id = playlist.string("playlistId") ?: return null
-        val items = playlist.array("contents").mapNotNull { it.at("playlistPanelVideoRenderer")?.let(FeedParser::video) }
-        if (items.isEmpty()) return null
-        val current =
-            playlist.array("contents").mapNotNull { it.at("playlistPanelVideoRenderer") }.indexOfFirst {
-                it.bool("selected") ==
-                    true
+        // Rows without a playable video are dropped, so the current index has to come from the rows that stay.
+        val rows =
+            playlist.array("contents").mapNotNull { row ->
+                val renderer = row.at("playlistPanelVideoRenderer") ?: return@mapNotNull null
+                FeedParser.video(renderer)?.let { it.copy(playlistId = id) to (renderer.bool("selected") == true) }
             }
-        return PlaylistQueue(id, playlist.text("title").orEmpty(), items.map { it.copy(playlistId = id) }, current.coerceAtLeast(0))
+        if (rows.isEmpty()) return null
+        return PlaylistQueue(id, playlist.text("title").orEmpty(), rows.map { it.first }, rows.indexOfFirst { it.second }.coerceAtLeast(0))
     }
 }

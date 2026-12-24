@@ -6,14 +6,22 @@ import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.w
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val WATCH_REPORTER_TAG = "WatchReporter"
+private const val FIRST_FLUSH_MS = 10_000L
+private const val FLUSH_INTERVAL_MS = 30_000L
+private const val MAX_STEP_MS = 2_000L
+private const val MAX_ATTEMPTS = 3
+private const val RETRY_DELAY_MS = 5_000L
 
 /**
  * Tells YouTube what was watched, the way its own player does: one playback ping, then the watched ranges. This feeds
  * the account's history, its resume positions and its recommendations.
  *
  * Create one per playback from [ExtractedStream.playbackTracking]. Call it from one thread. Reports are sent in
- * [scope] with the session that was active on creation, and failures are logged, never thrown.
+ * [scope] with the session that was active on creation. A failed report is repeated twice, then logged, never thrown.
  */
 public class WatchReporter(
     private val innerTube: InnerTube,
@@ -93,24 +101,31 @@ public class WatchReporter(
 
     private fun send(block: suspend () -> Int) {
         scope.launch {
-            try {
-                val status = block()
-                if (status !in 200..299) logger.w(TAG, "Watch report returned HTTP $status")
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                logger.w(TAG, "Watch report failed (${error::class.simpleName})")
+            repeat(MAX_ATTEMPTS) { attempt ->
+                val failure =
+                    try {
+                        val status = block()
+                        if (status in 200..299) return@launch
+                        // Anything else YouTube refuses stays refused.
+                        if (status != 429 && status < 500) {
+                            logger.w(WATCH_REPORTER_TAG, "Watch report returned HTTP $status")
+                            return@launch
+                        }
+                        "HTTP $status"
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        error::class.simpleName
+                    }
+                if (attempt == MAX_ATTEMPTS - 1) {
+                    logger.w(WATCH_REPORTER_TAG, "Watch report failed ($failure)")
+                } else {
+                    delay(RETRY_DELAY_MS shl attempt)
+                }
             }
         }
     }
 
     /** Seconds with three decimals and a point, whatever the locale. */
     private fun seconds(ms: Long): String = "${ms / 1000}.${(ms % 1000).toString().padStart(3, '0')}"
-
-    private companion object {
-        const val TAG = "WatchReporter"
-        const val FIRST_FLUSH_MS = 10_000L
-        const val FLUSH_INTERVAL_MS = 30_000L
-        const val MAX_STEP_MS = 2_000L
-    }
 }

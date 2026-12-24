@@ -35,21 +35,22 @@ public fun streamingTokenSupplier(
     if (!provider.supportsPoTokenKinds(kinds)) return null
     val session = innerTube.sessionSnapshot()
     val mintMutex = Mutex()
+
+    // Fetching the first visitor data changes the session without changing who it belongs to.
+    fun isCurrent(): Boolean {
+        val current = innerTube.sessionSnapshot()
+        if (current.generation == session.generation) return true
+        val visitor = current.visitorData ?: return false
+        return session.visitorData.isNullOrBlank() && innerTube.sessionSnapshotWithVisitorData(session, visitor) != null
+    }
     return supplier@{
         mintMutex.withLock {
-            if (innerTube.sessionSnapshot().generation != session.generation || !provider.supportsPoTokenKinds(kinds)) {
-                return@supplier null
-            }
+            if (!isCurrent() || !provider.supportsPoTokenKinds(kinds)) return@supplier null
             val visitor =
                 bootstrap.tokenVisitorData?.takeIf(String::isNotBlank)
-                    ?: session.visitorData?.takeIf(String::isNotBlank)
+                    ?: innerTube.sessionSnapshot().visitorData?.takeIf(String::isNotBlank)
                     ?: innerTube.fetchFreshVisitorData(session)
                     ?: return@supplier null
-
-            // Fetching the first visitor data changes the session without changing who it belongs to.
-            fun isCurrent(): Boolean =
-                innerTube.sessionSnapshot().generation == session.generation ||
-                    (session.visitorData.isNullOrBlank() && innerTube.sessionSnapshotWithVisitorData(session, visitor) != null)
             if (!isCurrent()) return@supplier null
             val cookie = session.cookie.takeIf { manifest.request.cookies }
             val result = provider.getPoToken(bootstrap.videoId, visitor, cookie, kinds)

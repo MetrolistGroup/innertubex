@@ -50,7 +50,7 @@ internal object ChannelParser {
                         it.string("iconName") == "SPONSORSHIP_STAR"
                 },
             tabs = tabs.ifEmpty { listOf(tab) },
-            subscribed = WatchParser.subscriptionState(root, null) == true,
+            subscribed = WatchParser.subscriptionState(root, WatchParser.subscriptionKey(id)) == true,
             notifications = NotificationParser.level(root),
             // Items on a channel's own page omit the channel, since it is obvious there.
             feed = root.at("contents").let { if (tab == ChannelTab.HOME) FeedParser.shelves(it) else FeedParser.parse(it) }.ownedBy(id),

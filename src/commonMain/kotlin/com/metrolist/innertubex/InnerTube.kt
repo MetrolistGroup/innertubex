@@ -604,6 +604,7 @@ class InnerTube(
             }
             if (setLogin && client.loginSupported && !session.cookie.isNullOrBlank()) {
                 append("X-Goog-AuthUser", session.authUser)
+                appendDelegatedSession(session)
                 val sapisid = session.sapisid
                 if (!sapisid.isNullOrBlank()) {
                     sapisidAuthHeader(origin, sapisid)?.let { append(HttpHeaders.Authorization, it) }
@@ -916,7 +917,6 @@ class InnerTube(
         ) {
             postClient(client, requestSession, account).postBounded(endpoint, keepErrorBody = false) {
                 ytClient(client, requestSession, setLogin = account, includeAccountCookies = account)
-                if (account) headers { appendDelegatedSession(requestSession) }
                 setBody(payload)
             }
         }
@@ -1158,7 +1158,6 @@ class InnerTube(
                 "authEligible=${client.loginSupported} hasDataSync=${!requestSession.dataSyncId.isNullOrBlank()}",
         )
         ytClient(requestClient, requestSession, setLogin = true, visitorData = visitorDataForRequest)
-        if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
         setBody(
             buildPlayerBody(
                 client = requestClient,
@@ -1923,7 +1922,6 @@ class InnerTube(
     ) = executeMutation("performCommentAction", requestSession) { requestSession ->
         postClient(client, requestSession).postBounded("comment/perform_comment_action") {
             ytClient(client, requestSession, setLogin = true)
-            if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
             setBody(
                 PerformCommentActionBody(
                     context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
@@ -1949,7 +1947,6 @@ class InnerTube(
         return executeMutation("createComment", requestSession) { requestSession ->
             postClient(client, requestSession).postBounded("comment/create_comment") {
                 ytClient(client, requestSession, setLogin = true)
-                if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
                 setBody(
                     CreateCommentBody(
                         context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
@@ -1975,7 +1972,6 @@ class InnerTube(
     ) = executeMutation("createCommentReply", requestSession) { requestSession ->
         postClient(client, requestSession).postBounded("comment/create_comment_reply") {
             ytClient(client, requestSession, setLogin = true)
-            if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
             setBody(
                 CreateCommentReplyBody(
                     context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),

@@ -176,6 +176,18 @@ class YouTubeStreamsTest {
         }
 
     @Test
+    fun lateTokensSurviveTheFirstVisitorData() =
+        runTest {
+            innerTube.replaceSession("SAPISID=s", null, null, "0", useLoginForBrowse = false)
+            val supplier = assertNotNull(streamingTokenSupplier(bootstrap(), "WEB_REMIX_SABR__nopo", innerTube, Tokens()))
+            innerTube.visitorData = "visitor"
+            assertNotNull(supplier())
+            assertNotNull(supplier())
+            innerTube.cookie = "SAPISID=other"
+            assertNull(supplier())
+        }
+
+    @Test
     fun unusableLateTokensAreDropped() =
         runTest {
             assertNull(assertNotNull(supplier(Tokens(token = "not base64!"))).invoke())

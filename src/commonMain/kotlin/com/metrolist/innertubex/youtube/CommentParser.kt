@@ -74,6 +74,13 @@ internal object CommentParser {
         val surface = entities[model.string("toolbarSurfaceKey")].at("engagementToolbarSurfaceEntityPayload")
         val author = entity.at("author")
 
+        val likeStatus =
+            when (state.string("likeState")) {
+                "TOOLBAR_LIKE_STATE_LIKED" -> LikeStatus.LIKE
+                "TOOLBAR_LIKE_STATE_DISLIKED" -> LikeStatus.DISLIKE
+                else -> LikeStatus.NONE
+            }
+
         fun action(name: String) = surface.at(name).find("performCommentActionEndpoint").string("action")
         return Comment(
             id = entity.string("properties", "commentId") ?: return null,
@@ -86,13 +93,14 @@ internal object CommentParser {
             isHearted = state.string("heartState") == "TOOLBAR_HEART_STATE_HEARTED",
             body = RichTextParser.attributed(entity.at("properties", "content"), videoId) ?: RichText(""),
             publishedText = entity.string("properties", "publishedTime"),
-            likesText = entity.string("toolbar", "likeCountNotliked")?.trim()?.ifEmpty { null },
-            likeStatus =
-                when (state.string("likeState")) {
-                    "TOOLBAR_LIKE_STATE_LIKED" -> LikeStatus.LIKE
-                    "TOOLBAR_LIKE_STATE_DISLIKED" -> LikeStatus.DISLIKE
-                    else -> LikeStatus.NONE
-                },
+            // YouTube sends the count with and without the account's own like.
+            likesText =
+                (
+                    entity.string("toolbar", "likeCountLiked").takeIf { likeStatus == LikeStatus.LIKE }
+                        ?: entity.string("toolbar", "likeCountNotliked")
+                )?.trim()
+                    ?.ifEmpty { null },
+            likeStatus = likeStatus,
             repliesText = null,
             repliesToken = null,
             likeAction = action("likeCommand"),

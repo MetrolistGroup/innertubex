@@ -58,6 +58,7 @@ private class LanguageTag(
         return when {
             known == "zh" -> {
                 when {
+                    script == "hans" -> "zh-CN"
                     region == "HK" || region == "MO" -> "zh-HK"
                     region == "TW" || script == "hant" -> "zh-TW"
                     else -> "zh-CN"

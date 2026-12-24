@@ -96,6 +96,21 @@ class YouTubePagesTest {
         }
 
     @Test
+    fun everySignedRequestNamesTheBrandAccountOnce() =
+        runTest {
+            val pages = pages(cookie = "SAPISID=secret")
+            pages.history()
+            pages.watch("dQw4w9WgXcQ")
+            pages.setLikeStatus("dQw4w9WgXcQ", LikeStatus.LIKE)
+            pages.setSubscribed("UCuAXFkgsw1L7xaCfnd5JJOw", true)
+            pages.saveToPlaylist("dQw4w9WgXcQ", "WL")
+            pages.comment("dQw4w9WgXcQ", "text")
+            pages.setNotifications("UCuAXFkgsw1L7xaCfnd5JJOw", NotificationLevel.ALL)
+            assertEquals(7, requests.size)
+            requests.forEach { assertEquals(listOf("brand"), it.headers.getAll("X-Goog-PageId")) }
+        }
+
+    @Test
     fun changesAreNeverRepeated() =
         runTest {
             val pages = pages(status = HttpStatusCode.ServiceUnavailable, cookie = "SAPISID=secret")

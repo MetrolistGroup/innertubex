@@ -15,6 +15,10 @@ import com.metrolist.innertubex.sabr.SabrVideoStream
 import com.metrolist.innertubex.sabr.SabrVideoVariant
 import kotlinx.coroutines.flow.Flow
 
+const val YOUTUBE_STREAMS_TAG = "YouTubeStreams"
+const val LAST_RESORT_CLIENT = "MWEB_SABR"
+val HLS_TYPES = listOf("application/x-mpegURL", "application/vnd.apple.mpegurl")
+
 /** Something a player can open. [stream] has the formats, loudness, expiry and tracking addresses behind it. */
 public sealed interface PlayableStream {
     public val stream: ExtractedStream
@@ -179,7 +183,7 @@ public class YouTubeStreams internal constructor(
                 failure.reason == StreamResolveException.Reason.NO_PLAYABLE_STREAM
         val excluded = excludedClients.any { it.substringBefore("__") == LAST_RESORT_CLIENT }
         if (!worthRetrying || excluded || !hints.allowSabr || hints.playbackClientOverrideId != null) return null
-        logger.i(TAG, "Usual clients failed, trying $LAST_RESORT_CLIENT")
+        logger.i(YOUTUBE_STREAMS_TAG, "Usual clients failed, trying $LAST_RESORT_CLIENT")
         return try {
             extractor.extract(videoId, hints.copy(playbackClientOverrideId = LAST_RESORT_CLIENT), excludedClients, audioQuality)
         } catch (_: StreamResolveException) {
@@ -219,10 +223,4 @@ public class YouTubeStreams internal constructor(
     }
 
     private fun String?.isHls(): Boolean = this != null && HLS_TYPES.any { startsWith(it, ignoreCase = true) }
-
-    private companion object {
-        const val TAG = "YouTubeStreams"
-        const val LAST_RESORT_CLIENT = "MWEB_SABR"
-        val HLS_TYPES = listOf("application/x-mpegURL", "application/vnd.apple.mpegurl")
-    }
 }

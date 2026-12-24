@@ -26,6 +26,7 @@ class YouTubeLanguagesTest {
         assertEquals("zh-TW/TW", sent("zh-Hant-TW"))
         assertEquals("zh-HK/HK", sent("zh-Hant-HK"))
         assertEquals("zh-CN/CN", sent("zh-Hans-CN"))
+        assertEquals("zh-CN/TW", sent("zh-Hans-TW"))
         assertEquals("sr-Latn/RS", sent("sr-Latn-RS"))
     }
 

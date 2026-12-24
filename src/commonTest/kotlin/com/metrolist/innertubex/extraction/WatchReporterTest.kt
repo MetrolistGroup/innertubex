@@ -13,12 +13,14 @@ import kotlin.test.assertEquals
 
 class WatchReporterTest {
     private val sent = mutableListOf<Url>()
+    private var failures = 0
+    private var failureStatus = HttpStatusCode.ServiceUnavailable
     private val innerTube =
         InnerTube(
             HttpClient(
                 MockEngine {
                     sent += it.url
-                    respond("", HttpStatusCode.NoContent)
+                    respond("", if (failures-- > 0) failureStatus else HttpStatusCode.NoContent)
                 },
             ),
         )
@@ -73,5 +75,20 @@ class WatchReporterTest {
             flush(final = true)
         }
         assertEquals(1, ranges.size)
+    }
+
+    @Test
+    fun aFailedReportIsRepeated() {
+        failures = 2
+        report { onPosition(0) }
+        assertEquals(3, sent.size)
+    }
+
+    @Test
+    fun aRefusedReportIsNotRepeated() {
+        failures = 2
+        failureStatus = HttpStatusCode.Forbidden
+        report { onPosition(0) }
+        assertEquals(1, sent.size)
     }
 }
