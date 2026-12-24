@@ -15,9 +15,9 @@ import com.metrolist.innertubex.sabr.SabrVideoStream
 import com.metrolist.innertubex.sabr.SabrVideoVariant
 import kotlinx.coroutines.flow.Flow
 
-const val YOUTUBE_STREAMS_TAG = "YouTubeStreams"
-const val LAST_RESORT_CLIENT = "MWEB_SABR"
-val HLS_TYPES = listOf("application/x-mpegURL", "application/vnd.apple.mpegurl")
+private const val YOUTUBE_STREAMS_TAG = "YouTubeStreams"
+private const val LAST_RESORT_CLIENT = "MWEB_SABR"
+private val HLS_TYPES = listOf("application/x-mpegURL", "application/vnd.apple.mpegurl")
 
 /** Something a player can open. [stream] has the formats, loudness, expiry and tracking addresses behind it. */
 public sealed interface PlayableStream {

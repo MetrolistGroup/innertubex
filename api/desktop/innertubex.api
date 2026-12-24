@@ -635,12 +635,6 @@ public final class com/metrolist/innertubex/extraction/YouTubeStreams {
 	public static synthetic fun resolve$default (Lcom/metrolist/innertubex/extraction/YouTubeStreams;Ljava/lang/String;Lcom/metrolist/innertubex/extraction/ContentHints;Lcom/metrolist/innertubex/extraction/AudioQuality;Ljava/util/Set;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 }
 
-public final class com/metrolist/innertubex/extraction/YouTubeStreamsKt {
-	public static final field LAST_RESORT_CLIENT Ljava/lang/String;
-	public static final field YOUTUBE_STREAMS_TAG Ljava/lang/String;
-	public static final fun getHLS_TYPES ()Ljava/util/List;
-}
-
 public abstract interface class com/metrolist/innertubex/extraction/YtConfigParser {
 	public abstract fun fetchConfig (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun fetchConfig$default (Lcom/metrolist/innertubex/extraction/YtConfigParser;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
