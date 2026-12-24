@@ -84,7 +84,7 @@ internal object CommentParser {
         fun action(name: String) = surface.at(name).find("performCommentActionEndpoint").string("action")
         return Comment(
             id = entity.string("properties", "commentId") ?: return null,
-            author = author.string("displayName").orEmpty(),
+            author = author.string("displayName")?.ifBlank { null } ?: legacyName(author).orEmpty(),
             authorId = author.string("channelId"),
             authorAvatar = author.string("avatarThumbnailUrl"),
             isCreator = author.bool("isCreator") == true,
@@ -110,4 +110,14 @@ internal object CommentParser {
             replyParams = surface.at("replyCommand").find("createCommentReplyEndpoint").string("createReplyParams"),
         )
     }
+
+    /** YouTube sends no name for a channel without a handle, but its old address holds one, as in `/user/name`. */
+    private fun legacyName(author: JsonElement?): String? =
+        author
+            .at("channelCommand")
+            .find("browseEndpoint")
+            .string("canonicalBaseUrl")
+            ?.takeUnless { it.startsWith("/channel/") }
+            ?.substringAfterLast('/')
+            ?.ifBlank { null }
 }

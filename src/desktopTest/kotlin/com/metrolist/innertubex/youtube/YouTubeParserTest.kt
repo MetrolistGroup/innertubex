@@ -364,4 +364,21 @@ class YouTubeParserTest {
             {"payload":{"subscriptionStateEntity":{"key":"${WatchParser.subscriptionKey(id)}","subscribed":true}}}]}}}"""
         assertTrue(ChannelParser.channel(id, ChannelTab.HOME, Json.parseToJsonElement(json)).subscribed)
     }
+
+    @Test
+    fun `a commenter without a handle is named by the channel address`() {
+        fun name(address: String): String {
+            val author = """{"displayName":"","channelCommand":{"innertubeCommand":{"browseEndpoint":{"canonicalBaseUrl":"$address"}}}}"""
+            val json =
+                """{"items":[{"commentViewModel":{"commentKey":"c"}}],"frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+                {"entityKey":"c","payload":{"commentEntityPayload":{"properties":{"commentId":"1"},"author":$author}}}]}}}"""
+            return CommentParser
+                .parse(Json.parseToJsonElement(json), "v")
+                .comments
+                .single()
+                .author
+        }
+        assertEquals("viewer1", name("/user/viewer1"))
+        assertEquals("", name("/channel/UC0000000000000000000001"))
+    }
 }
