@@ -33,9 +33,11 @@ import kotlin.time.Duration.Companion.seconds
  */
 public open class WebViewPoTokenService : Service() {
     private val sessions = mutableMapOf<String, Session>()
-    private var httpClient: HttpClient? = null
 
-    /** Called once per service instance, which closes the client. Defaults to the Ktor engine on the classpath. */
+    /**
+     * Called once per process. The client lives as long as the process and is never closed, so it may use an engine the
+     * app shares. Defaults to the Ktor engine on the classpath.
+     */
     protected open fun createHttpClient(): HttpClient = HttpClient()
 
     protected open val logger: InnerTubeLogger get() = InnerTubeLogger.NONE
@@ -46,7 +48,6 @@ public open class WebViewPoTokenService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && Application.getProcessName() != packageName) {
             val _ = runCatching { WebView.setDataDirectorySuffix("potoken") }
         }
-        httpClient = createHttpClient()
     }
 
     final override fun onBind(intent: Intent): IBinder =
@@ -60,8 +61,6 @@ public open class WebViewPoTokenService : Service() {
     override fun onDestroy() {
         sessions.values.forEach(Session::close)
         sessions.clear()
-        httpClient?.close()
-        httpClient = null
         super.onDestroy()
     }
 
@@ -132,7 +131,7 @@ public open class WebViewPoTokenService : Service() {
             return withTimeout(ATTESTATION_TIMEOUT) {
                 val page = WebViewPoTokenRuntime.create(this@WebViewPoTokenService).also { runtime = it }
                 PageBoundPoTokenMinter.create(
-                    httpClient = checkNotNull(httpClient),
+                    httpClient = httpClients.getOrPut(this@WebViewPoTokenService.javaClass, ::createHttpClient),
                     runtime = page,
                     visitorData = requested.visitorData,
                     cookie = requested.cookie,
@@ -162,6 +161,12 @@ public open class WebViewPoTokenService : Service() {
     private fun failure(stage: String) = Bundle().apply { putString(PoTokenIpc.FAILURE_STAGE, stage) }
 
     private companion object {
+        /**
+         * Android keeps the process and starts new services in it. Closing a client here would also shut down the thread
+         * pool of an OkHttp client the app passed in, and every later mint would fail. Main thread only.
+         */
+        val httpClients = mutableMapOf<Class<*>, HttpClient>()
+
         const val TAG = "WebViewPoTokenService"
         val ATTESTATION_TIMEOUT = 20.seconds
         val TOKEN_TIMEOUT = 10.seconds
