@@ -8,6 +8,9 @@ InnerTubeX is an extended Android, JVM, and iOS Kotlin Multiplatform client for
 YouTube's InnerTube APIs. It retains standard browse, search, account,
 playlist, and player operations while adding:
 
+- Playable streams for YouTube and YouTube Music from one call, whichever transport YouTube offers.
+- Parsed YouTube and YouTube Music pages, comments, notifications, captions and scrub previews.
+- PO token minting, with a ready-made provider for Android.
 - SABR/UMP audio and video streaming with seekable segmented sources.
 - SABR video representation selection for host video playback.
 - Kotlin-only player cipher deobfuscation through hosted [QuackJS](https://github.com/MetrolistGroup/quackjs).
@@ -83,7 +86,63 @@ library-owned visitor-data work and session-bound requests. Authenticated
 sessions contain sensitive cookies and SAPISID values; follow
 [`SECURITY.md`](SECURITY.md) when storing or logging them.
 
-## Pages
+## Streams
+
+`YouTubeStreams` sets up client selection, the signature and n transforms, PO tokens and transport selection:
+
+```kotlin
+// Android. See "PO tokens" for other platforms.
+val streams = YouTubeStreams(client, tokenProvider = WebViewTokenProvider(context))
+
+when (val playable = streams.resolve(videoId, ContentHints(wantVideo = true, sabrFirst = true))) {
+    is PlayableStream.Direct -> play(playable.audioUrl, playable.videoUrl, playable.stream.headers)
+    is PlayableStream.Hls -> playHls(playable.url)
+    is PlayableStream.Sabr -> {
+        // Each flow is one track. Seek by collecting a new one from another position.
+        playable.audio(startMs = 0, playbackPositionMs = { player.position }).collect { chunk -> feedAudio(chunk) }
+        playable.video(playable.videoVariants.last(), startMs = 0).collect { chunk -> feedVideo(chunk) }
+    }
+}
+```
+
+`resolve` throws `StreamResolveException` with a reason when there is no stream. When a stream fails during playback,
+call it again with that stream's `profileId` in `excludedClients`. Keep one `YouTubeStreams` for the life of the app,
+because it caches player scripts and learns which clients work. `prewarm()` moves the first request's setup forward.
+
+`WatchReporter` reports playback to the account's history from `playable.stream.playbackTracking`.
+
+### PO tokens
+
+Most videos start without a token, but YouTube stops many of them after about a minute. The token is minted while
+playback already runs and joins the stream when it is ready.
+
+- **Android.** `WebViewTokenProvider(context)` runs BotGuard in a WebView in its own `:potoken` process, declared by the
+  library manifest. Android creates your `Application` in that process too, so skip heavy setup there. Subclass
+  `WebViewPoTokenService` to supply your own HTTP client and logger.
+- **iOS and desktop.** Keep a hidden WebView on `PAGE_BOUND_PO_TOKEN_ORIGIN_URL` with `PAGE_BOUND_PO_TOKEN_SCRIPT`
+  injected at document start, implement `PageBoundPoTokenJavaScriptRuntime` for it, and pass that to
+  `PageBoundTokenProvider`. The user agent must be the real one of that WebView's engine.
+- **Anything else.** Implement `TokenProvider`.
+
+## YouTube pages
+
+```kotlin
+val youtube = YouTubePages(client)
+val home = youtube.home()
+val results = youtube.search("query", YouTubeSearchFilter.VIDEOS)
+val more = results.continuation?.let { youtube.moreSearch(it) }
+
+val watch = youtube.watch(videoId)          // details, chapters, related videos, comment tokens
+val comments = watch.commentsToken?.let { youtube.comments(it, videoId) }
+val channel = youtube.channel(channelId, ChannelTab.VIDEOS)
+val extras = youtube.playerExtras(videoId)  // captions and scrub previews
+val cues = youtube.captions(extras.captions.first())
+```
+
+`YouTubePages` also covers playlists, subscriptions, history, notifications and their settings, likes and commenting.
+Those account calls need a session with a login. Shorts are left out of every page.
+
+## YouTube Music pages
 
 Parsed YouTube Music pages, so apps don't have to walk raw responses themselves:
 
@@ -113,11 +172,15 @@ YouTube's response visitor data with its token, including during region override
 `AlbumPage.songsContinuation` loads further tracks with `moreItems`.
 The existing raw `YouTubeDataPage` API is unchanged.
 
-## Stream Extraction
+## Locale
 
-The reusable extraction stack handles client selection, player configuration,
-cipher transforms, PO-token contracts, direct/HLS/SABR transport selection,
-format selection, and bounded media probing:
+A new `InnerTube` uses the system language and region. For a choice of your own, map it first with
+`client.locale = youTubeLocale(listOf("en-PL", "pl-PL"))`: YouTube answers 400 to tags it does not know, such as `en-PL`.
+
+## Custom extraction
+
+`YouTubeStreams` is a thin layer over the extraction stack, which you can also assemble yourself to replace
+the fallback strategy, health tracking or player configuration source:
 
 ```kotlin
 val configStore = RemotePlayerConfigStore(

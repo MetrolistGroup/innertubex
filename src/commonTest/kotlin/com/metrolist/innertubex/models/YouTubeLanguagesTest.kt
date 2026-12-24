@@ -41,6 +41,8 @@ class YouTubeLanguagesTest {
         assertEquals("he/IL", sent("iw-IL"))
         assertEquals("id/ID", sent("in-ID"))
         assertEquals("fil/PH", sent("tl-PH"))
+        assertEquals("ro/MD", sent("mo-MD"))
+        assertEquals("am/ET", sent("am-ET"))
     }
 
     @Test

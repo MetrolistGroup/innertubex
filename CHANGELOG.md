@@ -8,6 +8,17 @@ that `0.x` releases may contain breaking API changes.
 
 ### Added
 
+- `YouTubeStreams` resolves a playable stream for a video with one call and returns it as direct, HLS or SABR. When the
+  usual clients all report a video as unavailable, which YouTube's bot check causes, it tries `MWEB_SABR` last.
+- `com.metrolist.innertubex.youtube.YouTubePages` with parsed plain YouTube pages: home, subscriptions, history, search
+  and suggestions, watch pages, comments, channels, playlists, notifications and their settings, captions and storyboards.
+- `WebViewTokenProvider` mints PO tokens on Android in a WebView with its own process. `PageBoundTokenProvider` and
+  `PageBoundPoTokenMinter` do the same in a browser page that an iOS or desktop host supplies.
+- `streamingTokenSupplier` attaches PO tokens to SABR streams that started without one.
+- `TokenProvider.supportsPoTokenKinds`, and a `getPoToken` overload that names the accepted token kinds.
+- `WatchReporter` sends playback and watch time reports for the account's history.
+- `youTubeLocale` maps language tags to a language and region YouTube accepts.
+- `YouTubeUrlParser` reads `/live/`, `/embed/`, `/v/` and youtube-nocookie.com links, and the start position of a link.
 - `TokenProvider.peekCachedPoToken` for non-blocking in-memory PO token lookup so cached tokens reuse a
   single tokenized `/player` call.
 - Optional `tokenSupplier` parameter on `SabrVideoStream` for late PO token attachment without blocking
@@ -23,6 +34,9 @@ that `0.x` releases may contain breaking API changes.
 
 ### Fixed
 
+- Every request failed with HTTP 400 on devices whose locale YouTube does not know, such as English in Poland (`en-PL`)
+  or any locale with a unit preference (`pl-PL-u-mu-celsius`). The default locale is now mapped to a known language.
+- A blank language no longer produces an invalid `Accept-Language` header or an empty `hl` in the `PREF` cookie.
 - Stream URLs no longer count as expired on a device whose clock runs hours ahead. The deadline in a URL is now
   converted to the device's clock with the `Date` header of the player response.
 

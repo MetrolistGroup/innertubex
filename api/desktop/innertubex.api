@@ -425,13 +425,13 @@ public final class com/metrolist/innertubex/extraction/PlayableStream$Hls : com/
 }
 
 public final class com/metrolist/innertubex/extraction/PlayableStream$Sabr : com/metrolist/innertubex/extraction/PlayableStream {
-	public final fun audio (JLkotlin/jvm/functions/Function0;)Lkotlinx/coroutines/flow/Flow;
-	public static synthetic fun audio$default (Lcom/metrolist/innertubex/extraction/PlayableStream$Sabr;JLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun audio (JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun audio$default (Lcom/metrolist/innertubex/extraction/PlayableStream$Sabr;JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 	public final fun getBootstrap ()Lcom/metrolist/innertubex/sabr/SabrBootstrap;
 	public fun getStream ()Lcom/metrolist/innertubex/extraction/ExtractedStream;
 	public final fun getVideoVariants ()Ljava/util/List;
-	public final fun video (Lcom/metrolist/innertubex/sabr/SabrVideoVariant;JLkotlin/jvm/functions/Function0;)Lkotlinx/coroutines/flow/Flow;
-	public static synthetic fun video$default (Lcom/metrolist/innertubex/extraction/PlayableStream$Sabr;Lcom/metrolist/innertubex/sabr/SabrVideoVariant;JLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun video (Lcom/metrolist/innertubex/sabr/SabrVideoVariant;JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun video$default (Lcom/metrolist/innertubex/extraction/PlayableStream$Sabr;Lcom/metrolist/innertubex/sabr/SabrVideoVariant;JLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
 }
 
 public final class com/metrolist/innertubex/extraction/PlaybackNonceKt {

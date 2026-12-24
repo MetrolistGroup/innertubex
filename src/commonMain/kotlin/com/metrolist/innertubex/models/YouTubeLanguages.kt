@@ -3,12 +3,12 @@ package com.metrolist.innertubex.models
 /** Every language in YouTube's own picker, by its current ISO code. */
 private val LANGUAGES =
     (
-        "af ar as az be bg bn bs ca cs da de el en es et eu fa fi fil fr gl gu he hi hr hu hy id is it ja ka kk km kn ko ky " +
+        "af am ar as az be bg bn bs ca cs da de el en es et eu fa fi fil fr gl gu he hi hr hu hy id is it ja ka kk km kn ko ky " +
             "lo lt lv mk ml mn mr ms my ne nl no or pa pl pt ro ru si sk sl sq sr sv sw ta te th tr uk ur uz vi zh zu"
     ).split(' ').toSet()
 
 /** Codes that Java and older Android versions still report, and Norwegian, which YouTube has only one of. */
-private val LANGUAGE_ALIASES = mapOf("iw" to "he", "in" to "id", "tl" to "fil", "nb" to "no", "nn" to "no")
+private val LANGUAGE_ALIASES = mapOf("iw" to "he", "in" to "id", "tl" to "fil", "nb" to "no", "nn" to "no", "mo" to "ro")
 
 private val REGIONAL_LANGUAGES = setOf("en-GB", "en-IN", "es-US", "fr-CA", "pt-PT")
 

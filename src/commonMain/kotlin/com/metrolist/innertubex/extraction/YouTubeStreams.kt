@@ -10,6 +10,7 @@ import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.SabrAudioStream
 import com.metrolist.innertubex.sabr.SabrBootstrap
 import com.metrolist.innertubex.sabr.SabrChunk
+import com.metrolist.innertubex.sabr.SabrResponseDiagnostics
 import com.metrolist.innertubex.sabr.SabrVideoStream
 import com.metrolist.innertubex.sabr.SabrVideoVariant
 import kotlinx.coroutines.flow.Flow
@@ -47,16 +48,21 @@ public sealed interface PlayableStream {
         /** Video renditions, lowest first. Empty for audio. A player can switch between them at any segment. */
         public val videoVariants: List<SabrVideoVariant> get() = bootstrap.videoVariants
 
-        /** [playbackPositionMs] lets the stream pace itself to the player instead of downloading ahead without limit. */
+        /**
+         * [playbackPositionMs] lets the stream pace itself to the player instead of downloading ahead without limit.
+         * [onResponse] reports sizes and timings, which a bandwidth estimate can use.
+         */
         @OptIn(ExperimentalSabrApi::class)
         public fun audio(
             startMs: Long = 0L,
             playbackPositionMs: (() -> Long)? = null,
+            onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
         ): Flow<SabrChunk> =
             SabrAudioStream(
                 httpClient = innerTube.httpClient,
                 bootstrap = bootstrap,
                 playbackPositionMs = playbackPositionMs,
+                onResponse = onResponse,
                 initialPlayerTimeMs = startMs,
                 logger = logger,
                 tokenSupplier = tokenSupplier,
@@ -68,11 +74,13 @@ public sealed interface PlayableStream {
             variant: SabrVideoVariant? = null,
             startMs: Long = 0L,
             playbackPositionMs: (() -> Long)? = null,
+            onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
         ): Flow<SabrChunk> =
             SabrVideoStream(
                 httpClient = innerTube.httpClient,
                 bootstrap = if (variant == null) bootstrap else bootstrap.withVideoVariant(variant),
                 playbackPositionMs = playbackPositionMs,
+                onResponse = onResponse,
                 initialPlayerTimeMs = startMs,
                 logger = logger,
                 tokenSupplier = tokenSupplier,
