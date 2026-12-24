@@ -1328,9 +1328,10 @@ class InnerTube(
         params: String? = null,
         continuation: String? = null,
         requestVisitorData: String?,
+        setLogin: Boolean = false,
     ): HttpResponse {
         val requestSession = sessionSnapshot()
-        val setLoginForRequest = requestSession.useLoginForBrowse
+        val setLoginForRequest = setLogin || requestSession.useLoginForBrowse
         val visitorDataForRequest = if (requestVisitorData != null) sanitizeVisitorData(requestVisitorData) else requestSession.visitorData
         return executeRequest(operation = "next", requestSession = requestSession.takeIf { setLoginForRequest && client.loginSupported }) {
             postClient(client, requestSession, setLoginForRequest).postBounded("next", keepErrorBody = false) {

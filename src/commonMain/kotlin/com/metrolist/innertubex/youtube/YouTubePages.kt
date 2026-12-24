@@ -115,15 +115,15 @@ public class YouTubePages(
     public suspend fun watch(
         videoId: String,
         playlistId: String? = null,
-    ): WatchPage = innerTube.next(client, videoId = videoId, playlistId = playlistId).parse { WatchParser.parse(videoId, it) }
+    ): WatchPage = next(videoId = videoId, playlistId = playlistId).parse { WatchParser.parse(videoId, it) }
 
-    public suspend fun moreRelated(token: String): FeedPage = innerTube.next(client, continuation = token).parse(FeedParser::parse)
+    public suspend fun moreRelated(token: String): FeedPage = next(continuation = token).parse(FeedParser::parse)
 
     /** [token] is [WatchPage.commentsToken], a [CommentSort.token], [Comment.repliesToken] or [CommentsPage.continuation]. */
     public suspend fun comments(
         token: String,
         videoId: String,
-    ): CommentsPage = innerTube.next(client, continuation = token).parse { CommentParser.parse(it, videoId) }
+    ): CommentsPage = next(continuation = token).parse { CommentParser.parse(it, videoId) }
 
     public suspend fun channel(
         channelId: String,
@@ -266,6 +266,20 @@ public class YouTubePages(
         val body = innerTube.fetchCaptionText(url)
         return withContext(Dispatchers.Default) { PlayerParser.captionCues(Json.parseToJsonElement(body)) }
     }
+
+    private suspend fun next(
+        videoId: String? = null,
+        playlistId: String? = null,
+        continuation: String? = null,
+    ): HttpResponse =
+        innerTube.next(
+            client,
+            videoId = videoId,
+            playlistId = playlistId,
+            continuation = continuation,
+            requestVisitorData = null,
+            setLogin = isSignedIn,
+        )
 
     private suspend fun <T> accountRead(
         endpoint: String,

@@ -87,6 +87,15 @@ class YouTubePagesTest {
         }
 
     @Test
+    fun watchPagesAndCommentsUseTheLogin() =
+        runTest {
+            val pages = pages(cookie = "SAPISID=secret")
+            pages.watch("dQw4w9WgXcQ")
+            pages.comments("token", "dQw4w9WgXcQ")
+            assertEquals(2, requests.count { it.headers[HttpHeaders.Authorization] != null })
+        }
+
+    @Test
     fun changesAreNeverRepeated() =
         runTest {
             val pages = pages(status = HttpStatusCode.ServiceUnavailable, cookie = "SAPISID=secret")
