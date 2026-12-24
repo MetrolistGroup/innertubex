@@ -191,7 +191,7 @@ private fun PlayerResponse.StreamingData.Format.toSabrFormatId(): SabrFormatId =
     )
 
 @OptIn(ExperimentalEncodingApi::class)
-private fun decodeBase64Url(
+internal fun decodeBase64Url(
     value: String,
     fieldName: String,
     maxDecodedBytes: Int,
@@ -212,4 +212,4 @@ private fun decodeBase64Url(
 }
 
 private const val MAX_USTREAMER_CONFIG_BYTES = 64 * 1024
-private const val MAX_PO_TOKEN_BYTES = 16 * 1024
+internal const val MAX_PO_TOKEN_BYTES = 16 * 1024

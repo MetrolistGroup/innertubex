@@ -32,6 +32,20 @@ public interface TokenProvider {
         cookie: String? = null,
     ): PoTokenResult? = null
 
+    /**
+     * Whether a token of any of [kinds] can be minted. Providers that start a runtime on demand may accept kinds that
+     * [capabilities] does not list yet.
+     */
+    public fun supportsPoTokenKinds(kinds: Set<PoTokenProviderKind>): Boolean = kinds.any { it in capabilities.providers }
+
+    /** Like the three-argument overload, for providers whose mints differ: returns only a token of [acceptedKinds]. */
+    public suspend fun getPoToken(
+        videoId: String,
+        visitorData: String,
+        cookie: String?,
+        acceptedKinds: Set<PoTokenProviderKind>,
+    ): PoTokenResult? = if (supportsPoTokenKinds(acceptedKinds)) getPoToken(videoId, visitorData, cookie) else null
+
     public suspend fun prewarm(cookie: String? = null) {}
 
     public suspend fun invalidateAttestation() {}

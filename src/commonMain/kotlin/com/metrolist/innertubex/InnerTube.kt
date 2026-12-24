@@ -93,9 +93,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.readByteArray
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -157,6 +161,13 @@ class InnerTube(
         private const val MAX_UPLOAD_START_RESPONSE_BYTES = 64 * 1024
         private const val MAX_IMAGE_UPLOAD_RESPONSE_BYTES = 64 * 1024
         private val IMAGE_UPLOAD_JSON = Json { ignoreUnknownKeys = true }
+
+        @OptIn(ExperimentalSerializationApi::class)
+        private val CONTEXT_JSON =
+            Json {
+                explicitNulls = false
+                encodeDefaults = true
+            }
         private const val MAX_UPLOAD_BYTES = 300L * 1024 * 1024
         private const val VISITOR_FETCH_TIMEOUT_MS = 15_000L
         private const val SERVICE_WORKER_VISITOR_TIMEOUT_MS = 4_000L
@@ -874,6 +885,39 @@ class InnerTube(
                         continuation = continuation,
                     ),
                 )
+            }
+        }
+    }
+
+    /**
+     * Posts to an endpoint that has no typed body. [account] signs the request with the current login and binds it to
+     * that session; without a login it fails the way YouTube would, with a 401. Set [retry] to false for mutations.
+     */
+    internal suspend fun postEndpoint(
+        endpoint: String,
+        client: YouTubeClient,
+        account: Boolean = false,
+        retry: Boolean = true,
+        body: JsonObjectBuilder.() -> Unit,
+    ): HttpResponse {
+        val requestSession = sessionSnapshot()
+        if (account && !hasSapCookieAuth(requestSession)) throw InnerTubeHttpException(endpoint, HttpStatusCode.Unauthorized)
+        val context =
+            client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId.takeIf { account })
+        val payload =
+            buildJsonObject {
+                put("context", CONTEXT_JSON.encodeToJsonElement(context))
+                body()
+            }
+        return executeRequest(
+            operation = endpoint,
+            requestSession = requestSession.takeIf { account },
+            retryTransientFailures = retry,
+        ) {
+            postClient(client, requestSession, account).postBounded(endpoint, keepErrorBody = false) {
+                ytClient(client, requestSession, setLogin = account, includeAccountCookies = account)
+                if (account) headers { appendDelegatedSession(requestSession) }
+                setBody(payload)
             }
         }
     }
@@ -2458,22 +2502,20 @@ private fun injectPrefCookie(
     hl: String,
     gl: String,
 ): String {
-    if (cookie.isNullOrBlank()) return "PREF=hl=$hl&gl=$gl"
+    val localeParts = listOfNotNull(hl.ifBlank { null }?.let { "hl=$it" }, gl.ifBlank { null }?.let { "gl=$it" })
+    if (cookie.isNullOrBlank()) return "PREF=${localeParts.joinToString("&")}"
     val parts = cookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }
     val prefParts = mutableListOf<String>()
     val otherParts = mutableListOf<String>()
-    var foundPref = false
     for (part in parts) {
         if (part.startsWith("PREF=", ignoreCase = true)) {
-            foundPref = true
             val prefValue = part.substringAfter("=")
             prefValue.split("&").filterTo(prefParts) { !it.startsWith("hl=") && !it.startsWith("gl=") }
         } else {
             otherParts.add(part)
         }
     }
-    prefParts.add(0, "hl=$hl")
-    prefParts.add(1, "gl=$gl")
+    prefParts.addAll(0, localeParts)
     val newPref = "PREF=${prefParts.joinToString("&")}"
     return (otherParts + newPref).joinToString("; ")
 }

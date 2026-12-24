@@ -409,6 +409,31 @@ public final class com/metrolist/innertubex/extraction/InnerTubeExtractor : com/
 	public final fun setPlayerBootstrapCache (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public abstract interface class com/metrolist/innertubex/extraction/PlayableStream {
+	public abstract fun getStream ()Lcom/metrolist/innertubex/extraction/ExtractedStream;
+}
+
+public final class com/metrolist/innertubex/extraction/PlayableStream$Direct : com/metrolist/innertubex/extraction/PlayableStream {
+	public final fun getAudioUrl ()Ljava/lang/String;
+	public fun getStream ()Lcom/metrolist/innertubex/extraction/ExtractedStream;
+	public final fun getVideoUrl ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/extraction/PlayableStream$Hls : com/metrolist/innertubex/extraction/PlayableStream {
+	public fun getStream ()Lcom/metrolist/innertubex/extraction/ExtractedStream;
+	public final fun getUrl ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/extraction/PlayableStream$Sabr : com/metrolist/innertubex/extraction/PlayableStream {
+	public final fun audio (JLkotlin/jvm/functions/Function0;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun audio$default (Lcom/metrolist/innertubex/extraction/PlayableStream$Sabr;JLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public final fun getBootstrap ()Lcom/metrolist/innertubex/sabr/SabrBootstrap;
+	public fun getStream ()Lcom/metrolist/innertubex/extraction/ExtractedStream;
+	public final fun getVideoVariants ()Ljava/util/List;
+	public final fun video (Lcom/metrolist/innertubex/sabr/SabrVideoVariant;JLkotlin/jvm/functions/Function0;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun video$default (Lcom/metrolist/innertubex/extraction/PlayableStream$Sabr;Lcom/metrolist/innertubex/sabr/SabrVideoVariant;JLkotlin/jvm/functions/Function0;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
 public final class com/metrolist/innertubex/extraction/PlaybackNonceKt {
 	public static final fun appendClientPlaybackNonce (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
 	public static final fun generateClientPlaybackNonce ()Ljava/lang/String;
@@ -531,9 +556,14 @@ public final class com/metrolist/innertubex/extraction/StreamResolveException$Re
 	public static fun values ()[Lcom/metrolist/innertubex/extraction/StreamResolveException$Reason;
 }
 
+public final class com/metrolist/innertubex/extraction/StreamingTokenSupplierKt {
+	public static final fun streamingTokenSupplier (Lcom/metrolist/innertubex/sabr/SabrBootstrap;Ljava/lang/String;Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/extraction/TokenProvider;)Lkotlin/jvm/functions/Function1;
+}
+
 public abstract interface class com/metrolist/innertubex/extraction/TokenProvider {
 	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun getCapabilities ()Lcom/metrolist/innertubex/extraction/TokenProviderCapabilities;
+	public fun getPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun getPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public fun invalidateAttestation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -541,17 +571,20 @@ public abstract interface class com/metrolist/innertubex/extraction/TokenProvide
 	public static synthetic fun peekCachedPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
 	public fun prewarm (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun prewarm$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public fun supportsPoTokenKinds (Ljava/util/Set;)Z
 }
 
 public final class com/metrolist/innertubex/extraction/TokenProvider$DefaultImpls {
 	public static fun close (Lcom/metrolist/innertubex/extraction/TokenProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getCapabilities (Lcom/metrolist/innertubex/extraction/TokenProvider;)Lcom/metrolist/innertubex/extraction/TokenProviderCapabilities;
+	public static fun getPoToken (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun getPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public static fun invalidateAttestation (Lcom/metrolist/innertubex/extraction/TokenProvider;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun peekCachedPoToken (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
 	public static synthetic fun peekCachedPoToken$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
 	public static fun prewarm (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun prewarm$default (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static fun supportsPoTokenKinds (Lcom/metrolist/innertubex/extraction/TokenProvider;Ljava/util/Set;)Z
 }
 
 public final class com/metrolist/innertubex/extraction/TokenProviderCapabilities {
@@ -584,6 +617,30 @@ public abstract interface class com/metrolist/innertubex/extraction/TvBearerCred
 	public abstract fun isCredentialCurrent (Lcom/metrolist/innertubex/extraction/TvBearerCredential;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/metrolist/innertubex/extraction/WatchReporter {
+	public static final field FIRST_FLUSH_MS J
+	public static final field FLUSH_INTERVAL_MS J
+	public static final field MAX_STEP_MS J
+	public static final field TAG Ljava/lang/String;
+	public fun <init> (Lcom/metrolist/innertubex/InnerTube;Lkotlinx/coroutines/CoroutineScope;Lcom/metrolist/innertubex/extraction/PlaybackTrackingData;Ljava/lang/Integer;Lcom/metrolist/innertubex/models/YouTubeClient;Lcom/metrolist/innertubex/InnerTubeLogger;)V
+	public synthetic fun <init> (Lcom/metrolist/innertubex/InnerTube;Lkotlinx/coroutines/CoroutineScope;Lcom/metrolist/innertubex/extraction/PlaybackTrackingData;Ljava/lang/Integer;Lcom/metrolist/innertubex/models/YouTubeClient;Lcom/metrolist/innertubex/InnerTubeLogger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun flush (Z)V
+	public static synthetic fun flush$default (Lcom/metrolist/innertubex/extraction/WatchReporter;ZILjava/lang/Object;)V
+	public final fun onPosition (J)V
+}
+
+public final class com/metrolist/innertubex/extraction/YouTubeStreams {
+	public static final field LAST_RESORT_CLIENT Ljava/lang/String;
+	public static final field TAG Ljava/lang/String;
+	public fun <init> (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/extraction/TokenProvider;Lcom/metrolist/innertubex/InnerTubeLogger;Lcom/metrolist/innertubex/cipher/PlayerConfigRepository;)V
+	public synthetic fun <init> (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/extraction/TokenProvider;Lcom/metrolist/innertubex/InnerTubeLogger;Lcom/metrolist/innertubex/cipher/PlayerConfigRepository;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun playable (Lcom/metrolist/innertubex/extraction/ExtractedStream;)Lcom/metrolist/innertubex/extraction/PlayableStream;
+	public final fun prewarm (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun resolve (Ljava/lang/String;Lcom/metrolist/innertubex/extraction/ContentHints;Lcom/metrolist/innertubex/extraction/AudioQuality;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun resolve$default (Lcom/metrolist/innertubex/extraction/YouTubeStreams;Ljava/lang/String;Lcom/metrolist/innertubex/extraction/ContentHints;Lcom/metrolist/innertubex/extraction/AudioQuality;Ljava/util/Set;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
 public abstract interface class com/metrolist/innertubex/extraction/YtConfigParser {
 	public abstract fun fetchConfig (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun fetchConfig$default (Lcom/metrolist/innertubex/extraction/YtConfigParser;Ljava/lang/String;ZLkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
@@ -609,6 +666,50 @@ public final class com/metrolist/innertubex/extraction/potoken/IntegrityTokenDat
 	public final fun getLifetimeSeconds ()J
 	public final fun getTokenJavaScript ()Ljava/lang/String;
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime {
+	public abstract fun evaluate (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getAvailable ()Z
+	public fun getPageGeneration ()J
+	public fun getPotentiallyAvailable ()Z
+	public abstract fun reset (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime$DefaultImpls {
+	public static fun getPageGeneration (Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime;)J
+	public static fun getPotentiallyAvailable (Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime;)Z
+}
+
+public final class com/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntimeKt {
+	public static final field PAGE_BOUND_PO_TOKEN_ORIGIN_URL Ljava/lang/String;
+	public static final field PAGE_BOUND_PO_TOKEN_RESET_SCRIPT Ljava/lang/String;
+	public static final field PAGE_BOUND_PO_TOKEN_SCRIPT Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/extraction/potoken/PageBoundPoTokenMinter {
+	public static final field Companion Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenMinter$Companion;
+	public synthetic fun <init> (Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime;JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun generate (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun getExpiresAtMs ()J
+	public final fun isExpired ()Z
+}
+
+public final class com/metrolist/innertubex/extraction/potoken/PageBoundPoTokenMinter$Companion {
+	public final fun create (Lio/ktor/client/HttpClient;Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/metrolist/innertubex/extraction/potoken/PageBoundTokenProvider : com/metrolist/innertubex/extraction/TokenProvider {
+	public fun <init> (Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime;Lio/ktor/client/HttpClient;Ljava/lang/String;Lcom/metrolist/innertubex/InnerTubeLogger;)V
+	public synthetic fun <init> (Lcom/metrolist/innertubex/extraction/potoken/PageBoundPoTokenJavaScriptRuntime;Lio/ktor/client/HttpClient;Ljava/lang/String;Lcom/metrolist/innertubex/InnerTubeLogger;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun close (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getCapabilities ()Lcom/metrolist/innertubex/extraction/TokenProviderCapabilities;
+	public fun getPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/Set;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun invalidateAttestation (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun peekCachedPoToken (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/extraction/PoTokenResult;
+	public fun prewarm (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun supportsPoTokenKinds (Ljava/util/Set;)Z
 }
 
 public final class com/metrolist/innertubex/extraction/potoken/PoTokenException : java/lang/IllegalStateException {
@@ -1936,6 +2037,10 @@ public final synthetic class com/metrolist/innertubex/models/YouTubeDataPage$$se
 
 public final class com/metrolist/innertubex/models/YouTubeDataPage$Companion {
 	public final fun serializer (Lkotlinx/serialization/KSerializer;)Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/metrolist/innertubex/models/YouTubeLanguagesKt {
+	public static final fun youTubeLocale (Ljava/util/List;)Lcom/metrolist/innertubex/models/YouTubeLocale;
 }
 
 public final class com/metrolist/innertubex/models/YouTubeLocale {
@@ -5121,6 +5226,7 @@ public final class com/metrolist/innertubex/utils/YouTubeUrlParser {
 	public static final field INSTANCE Lcom/metrolist/innertubex/utils/YouTubeUrlParser;
 	public final fun createWatchEndpoint (Ljava/lang/String;)Lcom/metrolist/innertubex/models/WatchEndpoint;
 	public final fun extractPlaylistId (Ljava/lang/String;)Ljava/lang/String;
+	public final fun extractStartPositionMs (Ljava/lang/String;)Ljava/lang/Long;
 	public final fun extractVideoId (Ljava/lang/String;)Ljava/lang/String;
 	public final fun isYouTubeUrl (Ljava/lang/String;)Z
 	public final fun parse (Ljava/lang/String;)Lcom/metrolist/innertubex/utils/YouTubeUrlParser$ParsedUrl;
@@ -5172,5 +5278,774 @@ public final class com/metrolist/innertubex/utils/YouTubeUrlParser$ParsedUrl$Vid
 	public fun getId ()Ljava/lang/String;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/Account {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/Account;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Account;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Account;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvatar ()Ljava/lang/String;
+	public final fun getHandle ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/AccountSetting {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun component5 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)Lcom/metrolist/innertubex/youtube/AccountSetting;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/AccountSetting;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/AccountSetting;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getClientId ()Ljava/lang/String;
+	public final fun getEnabled ()Z
+	public final fun getHint ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/CaptionCue {
+	public fun <init> (JJLjava/lang/String;)V
+	public final fun component1 ()J
+	public final fun component2 ()J
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (JJLjava/lang/String;)Lcom/metrolist/innertubex/youtube/CaptionCue;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/CaptionCue;JJLjava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/CaptionCue;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEndMs ()J
+	public final fun getStartMs ()J
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/CaptionTrack {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Z
+	public final fun component4 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;)Lcom/metrolist/innertubex/youtube/CaptionTrack;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/CaptionTrack;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/CaptionTrack;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getKey ()Ljava/lang/String;
+	public final fun getLanguageCode ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getUrl ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isAutomatic ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/ChannelItem : com/metrolist/innertubex/youtube/FeedItem {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/NotificationLevel;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/NotificationLevel;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/NotificationLevel;)Lcom/metrolist/innertubex/youtube/ChannelItem;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/ChannelItem;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/NotificationLevel;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/ChannelItem;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvatar ()Ljava/lang/String;
+	public final fun getDetails ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public fun getKey ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNotifications ()Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/ChannelPage {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ZLjava/util/List;ZLcom/metrolist/innertubex/youtube/NotificationLevel;Lcom/metrolist/innertubex/youtube/FeedPage;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/util/List;
+	public final fun component11 ()Z
+	public final fun component12 ()Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public final fun component13 ()Lcom/metrolist/innertubex/youtube/FeedPage;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Z
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ZLjava/util/List;ZLcom/metrolist/innertubex/youtube/NotificationLevel;Lcom/metrolist/innertubex/youtube/FeedPage;)Lcom/metrolist/innertubex/youtube/ChannelPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/ChannelPage;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLjava/lang/String;ZLjava/util/List;ZLcom/metrolist/innertubex/youtube/NotificationLevel;Lcom/metrolist/innertubex/youtube/FeedPage;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/ChannelPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvatar ()Ljava/lang/String;
+	public final fun getBanner ()Ljava/lang/String;
+	public final fun getCanJoin ()Z
+	public final fun getDescription ()Ljava/lang/String;
+	public final fun getDetails ()Ljava/lang/String;
+	public final fun getFeed ()Lcom/metrolist/innertubex/youtube/FeedPage;
+	public final fun getHandle ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNotifications ()Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public final fun getSubscribed ()Z
+	public final fun getTabs ()Ljava/util/List;
+	public fun hashCode ()I
+	public final fun isVerified ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/ChannelTab : java/lang/Enum {
+	public static final field HOME Lcom/metrolist/innertubex/youtube/ChannelTab;
+	public static final field LIVE Lcom/metrolist/innertubex/youtube/ChannelTab;
+	public static final field PLAYLISTS Lcom/metrolist/innertubex/youtube/ChannelTab;
+	public static final field POSTS Lcom/metrolist/innertubex/youtube/ChannelTab;
+	public static final field VIDEOS Lcom/metrolist/innertubex/youtube/ChannelTab;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/ChannelTab;
+	public static fun values ()[Lcom/metrolist/innertubex/youtube/ChannelTab;
+}
+
+public final class com/metrolist/innertubex/youtube/Chapter {
+	public fun <init> (Ljava/lang/String;J)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()J
+	public final fun copy (Ljava/lang/String;J)Lcom/metrolist/innertubex/youtube/Chapter;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Chapter;Ljava/lang/String;JILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Chapter;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getStartMs ()J
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/Comment {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZLcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/LikeStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/lang/String;
+	public final fun component11 ()Ljava/lang/String;
+	public final fun component12 ()Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public final fun component13 ()Ljava/lang/String;
+	public final fun component14 ()Ljava/lang/String;
+	public final fun component15 ()Ljava/lang/String;
+	public final fun component16 ()Ljava/lang/String;
+	public final fun component17 ()Ljava/lang/String;
+	public final fun component18 ()Ljava/lang/String;
+	public final fun component19 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Z
+	public final fun component6 ()Z
+	public final fun component7 ()Z
+	public final fun component8 ()Z
+	public final fun component9 ()Lcom/metrolist/innertubex/youtube/RichText;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZLcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/LikeStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/Comment;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Comment;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZZLcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/LikeStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Comment;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAuthor ()Ljava/lang/String;
+	public final fun getAuthorAvatar ()Ljava/lang/String;
+	public final fun getAuthorId ()Ljava/lang/String;
+	public final fun getBody ()Lcom/metrolist/innertubex/youtube/RichText;
+	public final fun getDislikeAction ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getLikeAction ()Ljava/lang/String;
+	public final fun getLikeStatus ()Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public final fun getLikesText ()Ljava/lang/String;
+	public final fun getPublishedText ()Ljava/lang/String;
+	public final fun getRepliesText ()Ljava/lang/String;
+	public final fun getRepliesToken ()Ljava/lang/String;
+	public final fun getReplyParams ()Ljava/lang/String;
+	public final fun getUndislikeAction ()Ljava/lang/String;
+	public final fun getUnlikeAction ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isCreator ()Z
+	public final fun isHearted ()Z
+	public final fun isPinned ()Z
+	public final fun isVerified ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/CommentSort {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Z)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Z)Lcom/metrolist/innertubex/youtube/CommentSort;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/CommentSort;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/CommentSort;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSelected ()Z
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getToken ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/CommentsPage {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun copy (Ljava/util/List;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/CommentsPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/CommentsPage;Ljava/util/List;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/CommentsPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getComments ()Ljava/util/List;
+	public final fun getContinuation ()Ljava/lang/String;
+	public final fun getCountText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/FeedChip {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Z)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Z)Lcom/metrolist/innertubex/youtube/FeedChip;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/FeedChip;Ljava/lang/String;Ljava/lang/String;ZILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/FeedChip;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSelected ()Z
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getToken ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/FeedFilter {
+	public static final field Companion Lcom/metrolist/innertubex/youtube/FeedFilter$Companion;
+	public fun <init> ()V
+	public fun <init> (ZZZ)V
+	public synthetic fun <init> (ZZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun apply (Ljava/util/List;)Ljava/util/List;
+	public final fun component1 ()Z
+	public final fun component2 ()Z
+	public final fun component3 ()Z
+	public final fun copy (ZZZ)Lcom/metrolist/innertubex/youtube/FeedFilter;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/FeedFilter;ZZZILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/FeedFilter;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLive ()Z
+	public final fun getMembersOnly ()Z
+	public final fun getPastLive ()Z
+	public fun hashCode ()I
+	public final fun shows (Lcom/metrolist/innertubex/youtube/VideoItem;)Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/FeedFilter$Companion {
+	public final fun getNONE ()Lcom/metrolist/innertubex/youtube/FeedFilter;
+}
+
+public final class com/metrolist/innertubex/youtube/FeedHeader : com/metrolist/innertubex/youtube/FeedItem {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/FeedHeader;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/FeedHeader;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/FeedHeader;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getKey ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/metrolist/innertubex/youtube/FeedItem {
+	public abstract fun getKey ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/FeedPage {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/lang/String;Ljava/util/List;)Lcom/metrolist/innertubex/youtube/FeedPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/FeedPage;Ljava/util/List;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/FeedPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChips ()Ljava/util/List;
+	public final fun getContinuation ()Ljava/lang/String;
+	public final fun getItems ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/LikeStatus : java/lang/Enum {
+	public static final field DISLIKE Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public static final field LIKE Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public static final field NONE Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public static fun values ()[Lcom/metrolist/innertubex/youtube/LikeStatus;
+}
+
+public abstract interface class com/metrolist/innertubex/youtube/LinkTarget {
+}
+
+public final class com/metrolist/innertubex/youtube/LinkTarget$Channel : com/metrolist/innertubex/youtube/LinkTarget {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/LinkTarget$Channel;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/LinkTarget$Channel;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/LinkTarget$Channel;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/LinkTarget$Playlist : com/metrolist/innertubex/youtube/LinkTarget {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/LinkTarget$Playlist;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/LinkTarget$Playlist;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/LinkTarget$Playlist;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/LinkTarget$Search : com/metrolist/innertubex/youtube/LinkTarget {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/LinkTarget$Search;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/LinkTarget$Search;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/LinkTarget$Search;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getQuery ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/LinkTarget$Seek : com/metrolist/innertubex/youtube/LinkTarget {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/metrolist/innertubex/youtube/LinkTarget$Seek;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/LinkTarget$Seek;IILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/LinkTarget$Seek;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSeconds ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/LinkTarget$Video : com/metrolist/innertubex/youtube/LinkTarget {
+	public fun <init> (Ljava/lang/String;Ljava/lang/Integer;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/Integer;
+	public final fun copy (Ljava/lang/String;Ljava/lang/Integer;)Lcom/metrolist/innertubex/youtube/LinkTarget$Video;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/LinkTarget$Video;Ljava/lang/String;Ljava/lang/Integer;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/LinkTarget$Video;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getSeconds ()Ljava/lang/Integer;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/LinkTarget$Web : com/metrolist/innertubex/youtube/LinkTarget {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/LinkTarget$Web;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/LinkTarget$Web;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/LinkTarget$Web;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getUrl ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/Notification {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLcom/metrolist/innertubex/youtube/LinkTarget;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Z
+	public final fun component7 ()Lcom/metrolist/innertubex/youtube/LinkTarget;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLcom/metrolist/innertubex/youtube/LinkTarget;)Lcom/metrolist/innertubex/youtube/Notification;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Notification;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLcom/metrolist/innertubex/youtube/LinkTarget;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Notification;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvatar ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getRead ()Z
+	public final fun getSentText ()Ljava/lang/String;
+	public final fun getTarget ()Lcom/metrolist/innertubex/youtube/LinkTarget;
+	public final fun getText ()Ljava/lang/String;
+	public final fun getThumbnail ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/NotificationLevel : java/lang/Enum {
+	public static final field ALL Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public static final field NONE Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public static final field PERSONALIZED Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public static fun values ()[Lcom/metrolist/innertubex/youtube/NotificationLevel;
+}
+
+public final class com/metrolist/innertubex/youtube/NotificationsPage {
+	public fun <init> (Ljava/util/List;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Ljava/util/List;Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/NotificationsPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/NotificationsPage;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/NotificationsPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContinuation ()Ljava/lang/String;
+	public final fun getNotifications ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/PlayerExtras {
+	public fun <init> (Ljava/util/List;Lcom/metrolist/innertubex/youtube/Storyboard;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Lcom/metrolist/innertubex/youtube/Storyboard;
+	public final fun copy (Ljava/util/List;Lcom/metrolist/innertubex/youtube/Storyboard;)Lcom/metrolist/innertubex/youtube/PlayerExtras;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/PlayerExtras;Ljava/util/List;Lcom/metrolist/innertubex/youtube/Storyboard;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/PlayerExtras;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCaptions ()Ljava/util/List;
+	public final fun getStoryboard ()Lcom/metrolist/innertubex/youtube/Storyboard;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/PlaylistItem : com/metrolist/innertubex/youtube/FeedItem {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/PlaylistItem;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/PlaylistItem;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/PlaylistItem;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCountText ()Ljava/lang/String;
+	public final fun getDetails ()Ljava/lang/String;
+	public final fun getFirstVideoId ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public fun getKey ()Ljava/lang/String;
+	public final fun getThumbnail ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isMix ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/PlaylistPage {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/FeedPage;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Lcom/metrolist/innertubex/youtube/FeedPage;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/FeedPage;)Lcom/metrolist/innertubex/youtube/PlaylistPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/PlaylistPage;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/FeedPage;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/PlaylistPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDetails ()Ljava/lang/String;
+	public final fun getFeed ()Lcom/metrolist/innertubex/youtube/FeedPage;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/PlaylistQueue {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;I)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()I
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/util/List;I)Lcom/metrolist/innertubex/youtube/PlaylistQueue;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/PlaylistQueue;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;IILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/PlaylistQueue;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCurrentIndex ()I
+	public final fun getId ()Ljava/lang/String;
+	public final fun getItems ()Ljava/util/List;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/PostItem : com/metrolist/innertubex/youtube/FeedItem {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/RichText;Ljava/util/List;Lcom/metrolist/innertubex/youtube/VideoItem;Ljava/util/List;Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Lcom/metrolist/innertubex/youtube/RichText;
+	public final fun component6 ()Ljava/util/List;
+	public final fun component7 ()Lcom/metrolist/innertubex/youtube/VideoItem;
+	public final fun component8 ()Ljava/util/List;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/RichText;Ljava/util/List;Lcom/metrolist/innertubex/youtube/VideoItem;Ljava/util/List;Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/PostItem;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/PostItem;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/RichText;Ljava/util/List;Lcom/metrolist/innertubex/youtube/VideoItem;Ljava/util/List;Ljava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/PostItem;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAuthor ()Ljava/lang/String;
+	public final fun getAuthorAvatar ()Ljava/lang/String;
+	public final fun getBody ()Lcom/metrolist/innertubex/youtube/RichText;
+	public final fun getId ()Ljava/lang/String;
+	public final fun getImages ()Ljava/util/List;
+	public fun getKey ()Ljava/lang/String;
+	public final fun getLikesText ()Ljava/lang/String;
+	public final fun getPollChoices ()Ljava/util/List;
+	public final fun getPublishedText ()Ljava/lang/String;
+	public final fun getVideo ()Lcom/metrolist/innertubex/youtube/VideoItem;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/RichText {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/util/List;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/lang/String;Ljava/util/List;)Lcom/metrolist/innertubex/youtube/RichText;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/util/List;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/RichText;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLinks ()Ljava/util/List;
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/Shelf : com/metrolist/innertubex/youtube/FeedItem {
+	public fun <init> (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Z)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/util/List;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/util/List;Ljava/lang/String;Z)Lcom/metrolist/innertubex/youtube/Shelf;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Shelf;Ljava/lang/String;Ljava/util/List;Ljava/lang/String;ZILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Shelf;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getItems ()Ljava/util/List;
+	public fun getKey ()Ljava/lang/String;
+	public final fun getLeadsToVideos ()Z
+	public final fun getPlaylistId ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/Storyboard {
+	public fun <init> (Ljava/lang/String;IIIIIJ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun component5 ()I
+	public final fun component6 ()I
+	public final fun component7 ()J
+	public final fun copy (Ljava/lang/String;IIIIIJ)Lcom/metrolist/innertubex/youtube/Storyboard;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Storyboard;Ljava/lang/String;IIIIIJILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Storyboard;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun frameAt (J)Lcom/metrolist/innertubex/youtube/Storyboard$Frame;
+	public final fun getColumns ()I
+	public final fun getFrameCount ()I
+	public final fun getFrameHeight ()I
+	public final fun getFrameWidth ()I
+	public final fun getIntervalMs ()J
+	public final fun getRows ()I
+	public final fun getUrlTemplate ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/Storyboard$Frame {
+	public fun <init> (Ljava/lang/String;III)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (Ljava/lang/String;III)Lcom/metrolist/innertubex/youtube/Storyboard$Frame;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/Storyboard$Frame;Ljava/lang/String;IIIILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/Storyboard$Frame;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getColumn ()I
+	public final fun getRow ()I
+	public final fun getSheetRows ()I
+	public final fun getUrl ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/SubscribedChannel {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZ)Lcom/metrolist/innertubex/youtube/SubscribedChannel;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/SubscribedChannel;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/SubscribedChannel;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAvatar ()Ljava/lang/String;
+	public final fun getHasNew ()Z
+	public final fun getId ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public final fun isLive ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/TextLink {
+	public fun <init> (IILcom/metrolist/innertubex/youtube/LinkTarget;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Lcom/metrolist/innertubex/youtube/LinkTarget;
+	public final fun copy (IILcom/metrolist/innertubex/youtube/LinkTarget;)Lcom/metrolist/innertubex/youtube/TextLink;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/TextLink;IILcom/metrolist/innertubex/youtube/LinkTarget;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/TextLink;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEnd ()I
+	public final fun getStart ()I
+	public final fun getTarget ()Lcom/metrolist/innertubex/youtube/LinkTarget;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/VideoItem : com/metrolist/innertubex/youtube/FeedItem {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Float;ZZZLjava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Float;ZZZLjava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/lang/Float;
+	public final fun component11 ()Z
+	public final fun component12 ()Z
+	public final fun component13 ()Z
+	public final fun component14 ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/Integer;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Float;ZZZLjava/lang/String;)Lcom/metrolist/innertubex/youtube/VideoItem;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/VideoItem;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Integer;Ljava/lang/Float;ZZZLjava/lang/String;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/VideoItem;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getChannelAvatar ()Ljava/lang/String;
+	public final fun getChannelId ()Ljava/lang/String;
+	public final fun getChannelName ()Ljava/lang/String;
+	public final fun getDetails ()Ljava/lang/String;
+	public final fun getDurationSeconds ()Ljava/lang/Integer;
+	public final fun getDurationText ()Ljava/lang/String;
+	public final fun getId ()Ljava/lang/String;
+	public fun getKey ()Ljava/lang/String;
+	public final fun getMembersOnly ()Z
+	public final fun getPlaylistId ()Ljava/lang/String;
+	public final fun getThumbnail ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getWasLive ()Z
+	public final fun getWatchedFraction ()Ljava/lang/Float;
+	public fun hashCode ()I
+	public final fun isLive ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/WatchPage {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLcom/metrolist/innertubex/youtube/NotificationLevel;Lcom/metrolist/innertubex/youtube/LikeStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/youtube/FeedPage;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/youtube/PlaylistQueue;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Z
+	public final fun component11 ()Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public final fun component12 ()Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public final fun component13 ()Ljava/lang/String;
+	public final fun component14 ()Ljava/lang/String;
+	public final fun component15 ()Ljava/lang/String;
+	public final fun component16 ()Ljava/util/List;
+	public final fun component17 ()Lcom/metrolist/innertubex/youtube/FeedPage;
+	public final fun component18 ()Ljava/lang/String;
+	public final fun component19 ()Ljava/util/List;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component20 ()Lcom/metrolist/innertubex/youtube/PlaylistQueue;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Ljava/lang/String;
+	public final fun component5 ()Lcom/metrolist/innertubex/youtube/RichText;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/lang/String;
+	public final fun component9 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLcom/metrolist/innertubex/youtube/NotificationLevel;Lcom/metrolist/innertubex/youtube/LikeStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/youtube/FeedPage;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/youtube/PlaylistQueue;)Lcom/metrolist/innertubex/youtube/WatchPage;
+	public static synthetic fun copy$default (Lcom/metrolist/innertubex/youtube/WatchPage;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/RichText;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLcom/metrolist/innertubex/youtube/NotificationLevel;Lcom/metrolist/innertubex/youtube/LikeStatus;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/youtube/FeedPage;Ljava/lang/String;Ljava/util/List;Lcom/metrolist/innertubex/youtube/PlaylistQueue;ILjava/lang/Object;)Lcom/metrolist/innertubex/youtube/WatchPage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAutoplayVideoId ()Ljava/lang/String;
+	public final fun getChannelAvatar ()Ljava/lang/String;
+	public final fun getChannelId ()Ljava/lang/String;
+	public final fun getChannelName ()Ljava/lang/String;
+	public final fun getChapters ()Ljava/util/List;
+	public final fun getCommentSorts ()Ljava/util/List;
+	public final fun getCommentsCountText ()Ljava/lang/String;
+	public final fun getCommentsToken ()Ljava/lang/String;
+	public final fun getDateText ()Ljava/lang/String;
+	public final fun getDescription ()Lcom/metrolist/innertubex/youtube/RichText;
+	public final fun getLikeStatus ()Lcom/metrolist/innertubex/youtube/LikeStatus;
+	public final fun getLikesText ()Ljava/lang/String;
+	public final fun getNotifications ()Lcom/metrolist/innertubex/youtube/NotificationLevel;
+	public final fun getQueue ()Lcom/metrolist/innertubex/youtube/PlaylistQueue;
+	public final fun getRelated ()Lcom/metrolist/innertubex/youtube/FeedPage;
+	public final fun getSubscribed ()Z
+	public final fun getSubscribersText ()Ljava/lang/String;
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getVideoId ()Ljava/lang/String;
+	public final fun getViewsText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/metrolist/innertubex/youtube/YouTubeActionRejectedException : java/lang/IllegalStateException {
+}
+
+public final class com/metrolist/innertubex/youtube/YouTubePages {
+	public static final field MAX_PAGE_BYTES I
+	public static final field MAX_SUGGESTIONS_BYTES I
+	public fun <init> (Lcom/metrolist/innertubex/InnerTube;)V
+	public final fun account (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun captions (Lcom/metrolist/innertubex/youtube/CaptionTrack;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun changeSetting (Lcom/metrolist/innertubex/youtube/AccountSetting;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun channel (Ljava/lang/String;Lcom/metrolist/innertubex/youtube/ChannelTab;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun channel$default (Lcom/metrolist/innertubex/youtube/YouTubePages;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/ChannelTab;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun comment (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun commentAction (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun comments (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun contentWarning (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun history (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun home (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun isSignedIn ()Z
+	public final fun library (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun manageSubscriptions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun moreFeed (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun moreNotifications (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun moreRelated (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun moreSearch (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun notificationSettings (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun notifications (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun playerExtras (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun playlist (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun reply (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun resolveChannel (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun saveToPlaylist (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun search (Ljava/lang/String;Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun search$default (Lcom/metrolist/innertubex/youtube/YouTubePages;Ljava/lang/String;Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public final fun searchChannel (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setLikeStatus (Ljava/lang/String;Lcom/metrolist/innertubex/youtube/LikeStatus;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setNotifications (Ljava/lang/String;Lcom/metrolist/innertubex/youtube/NotificationLevel;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setSubscribed (Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun subscribedChannels (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun subscriptions (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun suggestions (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun unseenNotifications (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun watch (Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun watch$default (Lcom/metrolist/innertubex/youtube/YouTubePages;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class com/metrolist/innertubex/youtube/YouTubeSearchFilter : java/lang/Enum {
+	public static final field ALL Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;
+	public static final field CHANNELS Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;
+	public static final field PLAYLISTS Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;
+	public static final field VIDEOS Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;
+	public static fun values ()[Lcom/metrolist/innertubex/youtube/YouTubeSearchFilter;
 }
 

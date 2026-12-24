@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- BotGuard gets its own process, so its WebView costs the UI neither frames nor memory. -->
+        <service
+            android:name="com.metrolist.innertubex.extraction.potoken.WebViewPoTokenService"
+            android:exported="false"
+            android:process=":potoken" />
+    </application>
+</manifest>
