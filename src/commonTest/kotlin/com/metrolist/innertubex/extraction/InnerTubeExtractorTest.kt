@@ -16,6 +16,7 @@ import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.metrolist.innertubex.extraction.strategy.SelectedClient
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.PlayerResponse
+import com.metrolist.innertubex.utils.canCloseConnections
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -83,7 +84,7 @@ class InnerTubeExtractorTest {
                 }
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -311,7 +312,7 @@ class InnerTubeExtractorTest {
             var tokens = 0
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -402,7 +403,7 @@ class InnerTubeExtractorTest {
                 }
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -463,7 +464,7 @@ class InnerTubeExtractorTest {
             val authenticatedStarted = CompletableDeferred<Unit>()
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -1415,7 +1416,7 @@ class InnerTubeExtractorTest {
                 HttpClient(
                     MockEngine { request ->
                         val visitor = request.headers["X-Goog-Visitor-Id"]
-                        visitors += visitor
+                        if (request.url.encodedPath.endsWith("/player")) visitors += visitor
                         respond(
                             if (visitor == "config-visitor" && request.headers["X-YouTube-Client-Version"] == "0.1") {
                                 DIRECT_RESPONSE
@@ -1544,12 +1545,14 @@ class InnerTubeExtractorTest {
         runBlocking {
             val configModes = mutableListOf<Boolean>()
             var playerRequests = 0
+            // Two clients, each repeated on a new connection where the platform can ask for one.
+            val refusals = if (canCloseConnections) 4 else 2
             val client =
                 HttpClient(
                     MockEngine {
                         playerRequests++
                         respond(
-                            if (playerRequests <= 2) UNPLAYABLE_RESPONSE else SABR_RESPONSE,
+                            if (playerRequests <= refusals) UNPLAYABLE_RESPONSE else SABR_RESPONSE,
                             HttpStatusCode.OK,
                             headersOf("Content-Type", "application/json"),
                         )
@@ -1586,7 +1589,7 @@ class InnerTubeExtractorTest {
                 assertNotNull(stream)
                 assertEquals(listOf(false, true), configModes)
                 // The authenticated pass reuses the identical unplayable response instead of resending it.
-                assertEquals(3, playerRequests)
+                assertEquals(refusals + 1, playerRequests)
             } finally {
                 client.close()
             }
@@ -1937,7 +1940,7 @@ class InnerTubeExtractorTest {
             var tokenCalls = 0
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -1983,7 +1986,7 @@ class InnerTubeExtractorTest {
             var tokenCalls = 0
             val tokenProvider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -2029,9 +2032,9 @@ class InnerTubeExtractorTest {
                 }
             val extractor = makeExtractor(client, innerTube, parser)
 
-            assertNotNull(extractor.extract("video", ContentHints(playbackClientOverrideId = "VISIONOS_0_1")))
+            assertNotNull(extractor.extract("video", ContentHints(playbackClientOverrideId = "TVHTML5_DOWNGRADED")))
             assertNotNull(extractor.extract("video", ContentHints(isAgeRestricted = true)))
-            assertNotNull(extractor.extract("video", ContentHints(playbackClientOverrideId = "VISIONOS_0_1")))
+            assertNotNull(extractor.extract("video", ContentHints(playbackClientOverrideId = "TVHTML5_DOWNGRADED")))
             assertNotNull(extractor.extract("video", ContentHints(isAgeRestricted = true)))
 
             assertEquals(listOf(false, true), modes)
@@ -2385,7 +2388,7 @@ class InnerTubeExtractorTest {
             val tokenProvider =
                 object : TokenProvider {
                     override val capabilities =
-                        TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                        TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -2433,7 +2436,7 @@ class InnerTubeExtractorTest {
             val tokenProvider =
                 object : TokenProvider {
                     override val capabilities =
-                        TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                        TokenProviderCapabilities(providers = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -2534,7 +2537,7 @@ class InnerTubeExtractorTest {
                 object : TokenProvider {
                     override val capabilities =
                         TokenProviderCapabilities(
-                            providers = setOf(com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind.WEB_BOTGUARD),
+                            providers = setOf(com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind.WEBPAGE_ATTESTATION),
                         )
 
                     override suspend fun getPoToken(
@@ -2819,7 +2822,7 @@ class InnerTubeExtractorTest {
             val tube = InnerTube(client, retryDelay = {})
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,

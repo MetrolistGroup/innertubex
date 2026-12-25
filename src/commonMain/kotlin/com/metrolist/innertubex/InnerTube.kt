@@ -26,6 +26,7 @@ import com.metrolist.innertubex.models.body.ResolveUrlBody
 import com.metrolist.innertubex.models.body.SearchBody
 import com.metrolist.innertubex.models.body.SubscribeBody
 import com.metrolist.innertubex.models.response.ImageUploadResponse
+import com.metrolist.innertubex.utils.canCloseConnections
 import com.metrolist.innertubex.utils.encodeQueryComponent
 import com.metrolist.innertubex.utils.parseCookieString
 import com.metrolist.innertubex.utils.sanitizeCookieString
@@ -80,6 +81,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -171,6 +173,7 @@ class InnerTube(
         private const val MAX_UPLOAD_BYTES = 300L * 1024 * 1024
         private const val VISITOR_FETCH_TIMEOUT_MS = 15_000L
         private const val SERVICE_WORKER_VISITOR_TIMEOUT_MS = 4_000L
+        private const val MAX_MEDIA_PROBE_BYTES = 16
         private const val FIELD_MASK_HEADER = "X-Goog-FieldMask"
         private val VISITOR_FAILURE_COOLDOWN = 30.seconds
         private const val MAX_VISITOR_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -289,7 +292,9 @@ class InnerTube(
     private data class VisitorDataFlight(
         val sessionIdentity: SessionSnapshot,
         val result: CompletableDeferred<String?>,
-    )
+    ) {
+        var job: Job? = null
+    }
 
     private data class SessionBoundRequest(
         val session: SessionSnapshot,
@@ -1058,6 +1063,7 @@ class InnerTube(
         requestSession: SessionSnapshot,
         encryptedHostFlags: String?,
         maxBytes: Int,
+        closeConnection: Boolean = false,
         onServerTime: (epochSeconds: Long) -> Unit = {},
     ): String =
         withSessionBoundRequest(requestSession) {
@@ -1073,6 +1079,7 @@ class InnerTube(
                         encryptedHostFlags,
                         maxBytes,
                         masked,
+                        closeConnection,
                         onServerTime,
                     )
                 } catch (e: InnerTubeHttpException) {
@@ -1087,6 +1094,7 @@ class InnerTube(
                         encryptedHostFlags,
                         maxBytes,
                         false,
+                        closeConnection,
                         onServerTime,
                     ).also {
                         playerFieldMaskEnabled = false
@@ -1105,6 +1113,7 @@ class InnerTube(
         encryptedHostFlags: String?,
         maxBytes: Int,
         fieldMask: Boolean,
+        closeConnection: Boolean,
         onServerTime: (epochSeconds: Long) -> Unit,
     ): String =
         postClient(client, requestSession)
@@ -1115,6 +1124,7 @@ class InnerTube(
                     val mask = if (client.clientName == "TVHTML5") PLAYER_RESPONSE_TV_FIELD_MASK else PLAYER_RESPONSE_FIELD_MASK
                     header(FIELD_MASK_HEADER, mask)
                 }
+                if (closeConnection && canCloseConnections) header(HttpHeaders.Connection, "close")
                 expectSuccess = false
                 retry { noRetry() }
             }.execute { response ->
@@ -1177,6 +1187,35 @@ class InnerTube(
         )
         userAgent(requestClient.userAgent)
     }
+
+    /** The HTTP status YouTube answers for a single media byte at [offset], or null without an answer. */
+    internal suspend fun mediaByteStatus(
+        url: String,
+        offset: Long,
+    ): Int? =
+        try {
+            val mediaUrl = validatedMediaUrl(url)
+            withNoRedirects { directClient ->
+                directClient
+                    .prepareGet(mediaUrl) {
+                        expectSuccess = false
+                        header(HttpHeaders.AcceptEncoding, "identity")
+                        header(HttpHeaders.Range, "bytes=$offset-$offset")
+                    }.execute { response ->
+                        // Reading the byte keeps the connection open for the media requests that follow.
+                        if (response.status == HttpStatusCode.PartialContent) {
+                            response.bodyAsTextLimited(MAX_MEDIA_PROBE_BYTES)
+                        } else {
+                            response.bodyAsChannel().cancel(null)
+                        }
+                        response.status.value
+                    }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
     suspend fun mediaContentLength(
         url: String,
@@ -2343,9 +2382,10 @@ class InnerTube(
                     ?.takeIf { it.sessionIdentity == sessionIdentity && !it.result.isCompleted }
                     ?.result
                     ?: CompletableDeferred<String?>().also { result ->
-                        visitorDataFlight = VisitorDataFlight(sessionIdentity, result)
-                        visitorDataScope
-                            .launch {
+                        val flight = VisitorDataFlight(sessionIdentity, result)
+                        visitorDataFlight = flight
+                        flight.job =
+                            visitorDataScope.launch {
                                 val outcome =
                                     runCatching {
                                         withTimeoutOrNull(
@@ -2369,12 +2409,31 @@ class InnerTube(
                                     }
                                 }
                                 outcome.fold(result::complete, result::completeExceptionally)
-                            }.invokeOnCompletion { cause ->
-                                if (cause != null) result.completeExceptionally(cause)
                             }
+                        flight.job?.invokeOnCompletion { cause ->
+                            if (cause != null) result.completeExceptionally(cause)
+                        }
                     }
             }
         return deferred.await()
+    }
+
+    /**
+     * Stops a visitor fetch that a caller no longer waits for. If it published its visitor later, it would cancel the
+     * requests that have gone on with another one.
+     */
+    internal suspend fun abandonVisitorDataFetch(requestSession: SessionSnapshot) {
+        val sessionIdentity = requestSession.copy(visitorData = null)
+        val flight =
+            visitorDataFetchMutex.withLock {
+                visitorDataFlight?.takeIf { it.sessionIdentity == sessionIdentity }?.also {
+                    visitorDataFlight = null
+                    visitorDataFailure = sessionIdentity to TimeSource.Monotonic.markNow()
+                    // Other waiters go on without a visitor instead of failing with the cancelled fetch.
+                    it.result.complete(null)
+                }
+            }
+        flight?.job?.cancelAndJoin()
     }
 
     private suspend fun fetchFreshVisitorDataNetwork(requestSession: SessionSnapshot): String? =
@@ -2382,42 +2441,7 @@ class InnerTube(
             val startTime = Clock.System.now().toEpochMilliseconds()
             logger.d(TAG, "fetchFreshVisitorData start")
             // The service worker gets its own deadline so a stall still leaves time for the homepage fallback.
-            val serviceWorkerData =
-                withTimeoutOrNull(SERVICE_WORKER_VISITOR_TIMEOUT_MS) {
-                    try {
-                        executeStreamingRequest(
-                            operation = "fetchFreshVisitorData",
-                            retryTransientFailures = false,
-                            requireSuccess = false,
-                            prepare = {
-                                anonymousClient.prepareGet(VISITOR_DATA_URL) {
-                                    expectSuccess = false
-                                    header("User-Agent", YouTubeClient.USER_AGENT_WEB)
-                                    header(HttpHeaders.Accept, "application/json,text/plain,*/*")
-                                    header(
-                                        HttpHeaders.AcceptLanguage,
-                                        requestSession.locale.acceptLanguageHeader(),
-                                    )
-                                }
-                            },
-                            onResponse = { response ->
-                                if (response.status.value in 200..299) {
-                                    sanitizeVisitorData(
-                                        parseServiceWorkerVisitorData(response.bodyAsTextLimited(MAX_VISITOR_RESPONSE_BYTES)),
-                                    )
-                                } else {
-                                    response.bodyAsChannel().cancel(null)
-                                    null
-                                }
-                            },
-                        )
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        logger.d(TAG, "service-worker visitor data unavailable (${error.logType()})")
-                        null
-                    }
-                }
+            val serviceWorkerData = fetchServiceWorkerVisitorData(requestSession)
             val data =
                 serviceWorkerData
                     ?: sanitizeVisitorData(fetchHomepageVisitorData(requestSession))
@@ -2435,6 +2459,44 @@ class InnerTube(
         } catch (e: Exception) {
             logger.w(TAG, "fetchFreshVisitorData failed (${e.logType()})")
             null
+        }
+
+    /** A new anonymous visitor that the session never sees, or null when YouTube does not answer in time. */
+    internal suspend fun fetchServiceWorkerVisitorData(requestSession: SessionSnapshot): String? =
+        withTimeoutOrNull(SERVICE_WORKER_VISITOR_TIMEOUT_MS) {
+            try {
+                executeStreamingRequest(
+                    operation = "fetchFreshVisitorData",
+                    retryTransientFailures = false,
+                    requireSuccess = false,
+                    prepare = {
+                        anonymousClient.prepareGet(VISITOR_DATA_URL) {
+                            expectSuccess = false
+                            header("User-Agent", YouTubeClient.USER_AGENT_WEB)
+                            header(HttpHeaders.Accept, "application/json,text/plain,*/*")
+                            header(
+                                HttpHeaders.AcceptLanguage,
+                                requestSession.locale.acceptLanguageHeader(),
+                            )
+                        }
+                    },
+                    onResponse = { response ->
+                        if (response.status.value in 200..299) {
+                            sanitizeVisitorData(
+                                parseServiceWorkerVisitorData(response.bodyAsTextLimited(MAX_VISITOR_RESPONSE_BYTES)),
+                            )
+                        } else {
+                            response.bodyAsChannel().cancel(null)
+                            null
+                        }
+                    },
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                logger.d(TAG, "service-worker visitor data unavailable (${error.logType()})")
+                null
+            }
         }
 
     private suspend fun fetchHomepageVisitorData(requestSession: SessionSnapshot): String? =

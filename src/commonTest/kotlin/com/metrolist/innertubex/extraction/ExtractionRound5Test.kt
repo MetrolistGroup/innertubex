@@ -5,6 +5,7 @@ import com.metrolist.innertubex.extraction.strategy.ClientSelectionRequest
 import com.metrolist.innertubex.extraction.strategy.ContentAwareFallbackStrategy
 import com.metrolist.innertubex.extraction.strategy.PlaybackTransportPreference
 import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
+import com.metrolist.innertubex.utils.canCloseConnections
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -32,7 +33,7 @@ class ExtractionRound5Test {
                     val result = fixture.fetch().playableResponses.single()
                     assertEquals("WEB_REMIX__po", result.profileId)
                     assertFalse(result.useSabr)
-                    assertEquals(listOf("VISIONOS", "WEB_REMIX"), fixture.requests)
+                    assertEquals(VISIONOS_REFUSED_THEN_REMIX, fixture.requests)
                     assertEquals(1, fixture.tokens.calls)
                 } finally {
                     fixture.client.close()
@@ -53,7 +54,7 @@ class ExtractionRound5Test {
                     val result = fixture.fetch().playableResponses.single()
                     assertEquals("WEB_REMIX__po", result.profileId)
                     assertFalse(result.useSabr)
-                    assertEquals(listOf("VISIONOS", "WEB_REMIX"), fixture.requests)
+                    assertEquals(VISIONOS_REFUSED_THEN_REMIX, fixture.requests)
                     assertEquals(1, fixture.tokens.calls)
                 } finally {
                     fixture.client.close()
@@ -69,7 +70,7 @@ class ExtractionRound5Test {
                 val result = fixture.fetch(ContentHints().withPremium()).playableResponses.single()
                 assertEquals("WEB_REMIX__nopo", result.profileId)
                 assertFalse(result.useSabr)
-                assertEquals(listOf("VISIONOS", "WEB_REMIX"), fixture.requests)
+                assertEquals(VISIONOS_REFUSED_THEN_REMIX, fixture.requests)
                 assertEquals(0, fixture.tokens.calls)
             } finally {
                 fixture.client.close()
@@ -155,6 +156,8 @@ class ExtractionRound5Test {
     }
 
     private companion object {
+        /** The refused visionOS request is repeated once on a new connection. */
+        val VISIONOS_REFUSED_THEN_REMIX = List(if (canCloseConnections) 2 else 1) { "VISIONOS" } + "WEB_REMIX"
         val CONFIG = PlayerConfig("https://www.youtube.com/s/player/test/base.js", 123, "synthetic-visitor", null)
         const val RESPONSE = """
             {"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"video","lengthSeconds":"10"},

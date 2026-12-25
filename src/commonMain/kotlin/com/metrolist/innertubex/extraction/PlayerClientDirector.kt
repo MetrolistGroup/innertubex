@@ -1,6 +1,7 @@
 package com.metrolist.innertubex.extraction
 
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.bodyAsTextLimited
 import com.metrolist.innertubex.d
@@ -15,6 +16,7 @@ import com.metrolist.innertubex.extraction.strategy.InMemoryClientHealthMonitor
 import com.metrolist.innertubex.extraction.strategy.JavaScriptRequirement
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.innertubex.extraction.strategy.PlaybackTransportPreference
+import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.metrolist.innertubex.extraction.strategy.PoTokenRequirement
 import com.metrolist.innertubex.extraction.strategy.PoTokenRule
 import com.metrolist.innertubex.extraction.strategy.SelectedClient
@@ -23,7 +25,9 @@ import com.metrolist.innertubex.models.PoTokenBinding
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.innertubex.sabr.hasSabrBootstrapPrerequisites
+import com.metrolist.innertubex.utils.canCloseConnections
 import com.metrolist.innertubex.w
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -58,6 +62,8 @@ internal class PlayerClientDirector(
     private val visitorDataFetchTimeoutMs: Long = DEFAULT_VISITOR_DATA_FETCH_TIMEOUT_MS,
     private val maxPlayerRequests: Int = DEFAULT_MAX_PLAYER_REQUESTS,
     private val now: () -> Instant = Clock.System::now,
+    private val tokenlessVisitors: TokenlessVisitors =
+        TokenlessVisitors { innerTube.fetchServiceWorkerVisitorData(innerTube.sessionSnapshot()) },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -69,6 +75,10 @@ internal class PlayerClientDirector(
         private val DEFAULT_MAX_PLAYER_REQUESTS = PlaybackClientCatalog.automaticManifests.size * 2
         private const val MAX_PLAYER_RESPONSE_BYTES = 4 * 1024 * 1024
         private const val MAX_PLAYER_FORMATS = 2048
+
+        /** Media of visitors that need a PO token ends after the first MiB. */
+        private const val TOKEN_FREE_MEDIA_BYTES = 1_200_000L
+        private val MEDIA_CHECK_TIMEOUT = 2.seconds
         private val N_PARAMETER_REGEX = Regex("[?&]n=[^&]+", RegexOption.IGNORE_CASE)
         private val UNSAFE_PROFILE_CHARACTERS = Regex("[^A-Za-z0-9_.-]")
         private val DYNAMIC_WEB_VERSION_CLIENT_NAMES = setOf("WEB", "WEB_EMBEDDED_PLAYER")
@@ -759,7 +769,7 @@ internal class PlayerClientDirector(
             if (overlappedMint != null) {
                 val prefetch =
                     requestBudget.prefetchToken(overlappedMint) {
-                        tokenProvider.getPoToken(videoId, overlappedMint.visitorData, overlappedMint.cookie)
+                        mintToken(overlappedMint, tokenPlan)
                     }
                 return tryUntokenizedFirst(
                     selectedClient,
@@ -817,18 +827,36 @@ internal class PlayerClientDirector(
         preferPoToken: Boolean,
     ): ClientAttemptResult {
         val client = selectedClient.client
-        // Fast path: try once without PO token first.
-        val initialReceipt =
+
+        suspend fun requestWithoutToken(
+            session: InnerTube.SessionSnapshot,
+            repeat: Boolean = false,
+        ): PlayerResponseReceipt? =
             requestPlayer(
                 client,
                 videoId,
                 playerConfig.signatureTimestamp,
                 poToken = null,
-                requestSession = requestSession,
+                requestSession = session,
                 encryptedHostFlags = playerConfig.encryptedHostFlags,
                 requestBudget = requestBudget,
+                closeConnection = selectedClient.worksWithAnyVisitor(),
+                repeat = repeat,
             )
-                ?: return ClientAttemptResult(null, null)
+
+        // Fast path: try once without PO token first.
+        val initialReceipt =
+            (
+                if (selectedClient.worksWithAnyVisitor() && !requestSession.visitorData.isNullOrBlank()) {
+                    requestWithAcceptedVisitor(
+                        client,
+                        requestSession,
+                        requestBudget,
+                    ) { session, repeat -> requestWithoutToken(session, repeat) }
+                } else {
+                    requestWithoutToken(requestSession)
+                }
+            ) ?: return ClientAttemptResult(null, null)
         val initialResponse = initialReceipt.response
         val initialPlayable = isPlayable(initialResponse, client, hints.allowHls)
         val initialFailure = initialResponse.playabilityStatus.toFailure()
@@ -898,6 +926,116 @@ internal class PlayerClientDirector(
         )
     }
 
+    /**
+     * YouTube refuses these clients on connections that already carried other requests, for any visitor, so each request
+     * closes its connection and a refused one is repeated on a new connection. When that does not help, the visitor
+     * is at fault, see [TokenlessVisitors].
+     */
+    private suspend fun requestWithAcceptedVisitor(
+        client: YouTubeClient,
+        requestSession: InnerTube.SessionSnapshot,
+        requestBudget: PlayerRequestBudget,
+        request: suspend (session: InnerTube.SessionSnapshot, repeat: Boolean) -> PlayerResponseReceipt?,
+    ): PlayerResponseReceipt? {
+        suspend fun answerFor(visitor: String): Result<PlayerResponseReceipt?> {
+            val session = requestSession.copy(visitorData = visitor)
+            val answer = runCatchingVisitorRefusal { request(session, false) }
+            if (!canCloseConnections || !answer.isConnectionRefusal() || !requestBudget.mayRepeat(client, visitor)) return answer
+            logger.d(TAG, "player request repeated on a new connection", details = mapOf("client" to client.clientName))
+            requestBudget.allowExtraRequest()
+            return try {
+                runCatchingVisitorRefusal { request(session, true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                answer
+            }
+        }
+
+        val visitor = tokenlessVisitors.visitorFor(checkNotNull(requestSession.visitorData))
+        val answer = answerFor(visitor)
+        val refusal =
+            if (answer.isFailure) "bad_request" else visitorRefusal(client, visitor, answer.getOrNull(), requestBudget)
+        if (refusal == null) return answer.getOrThrow()
+        logger.d(TAG, "visitor refused", details = mapOf("client" to client.clientName, "reason" to refusal))
+        val wasPlayable = answer.getOrNull() != null
+        val replaced =
+            try {
+                tokenlessVisitors.replace(visitor) { fresh ->
+                    requestBudget.allowExtraRequest()
+                    answerFor(fresh)
+                        // A video that played for the refused visitor is available, so a refusal here is not about the video.
+                        .takeUnless { wasPlayable && it.isConnectionRefusal() }
+                        ?.getOrNull()
+                        ?.takeIf { visitorRefusal(client, fresh, it, requestBudget) == null }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // The first answer still counts, whatever happened to the later requests.
+                null
+            }
+        logger.d(TAG, "visitor replacement", details = mapOf("client" to client.clientName, "replaced" to (replaced != null).toString()))
+        return replaced ?: answer.getOrThrow()
+    }
+
+    private fun Result<PlayerResponseReceipt?>.isConnectionRefusal(): Boolean =
+        getOrNull()?.response?.playabilityStatus?.isConnectionRefusal() == true
+
+    private fun PlayerResponse.PlayabilityStatus.isConnectionRefusal(): Boolean =
+        status == "UNPLAYABLE" || (status == "LOGIN_REQUIRED" && !isConfirmedAgeGate(status, desktopLegacyAgeGateReason))
+
+    /** YouTube answers some refused visitors with HTTP 400. Every other failure is not about the visitor. */
+    private inline fun <T> runCatchingVisitorRefusal(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (error: InnerTubeHttpException) {
+            if (error.status != HttpStatusCode.BadRequest) throw error
+            Result.failure(error)
+        }
+
+    /** Why this visitor cannot play with [client], or null when it can or the answer is about the video. */
+    private suspend fun visitorRefusal(
+        client: YouTubeClient,
+        visitor: String,
+        receipt: PlayerResponseReceipt?,
+        requestBudget: PlayerRequestBudget,
+    ): String? {
+        if (receipt == null) return "empty_response".takeIf { requestBudget.wasAnsweredEmpty(visitor) }
+        // Direct media of the automatic clients plays to the end for every visitor, so only SABR needs the check.
+        if (!client.useSabr || receipt.response.playabilityStatus.status != "OK" || tokenlessVisitors.isChecked(visitor)) return null
+        val url =
+            receipt.response.streamingData
+                ?.adaptiveFormats
+                .orEmpty()
+                .firstOrNull { it.isAudio && (it.contentLength ?: 0L) > TOKEN_FREE_MEDIA_BYTES && !it.url.isNullOrBlank() }
+                ?.url ?: return null
+        return when (withTimeoutOrNull(MEDIA_CHECK_TIMEOUT) { innerTube.mediaByteStatus(url, TOKEN_FREE_MEDIA_BYTES) }) {
+            HttpStatusCode.PartialContent.value -> {
+                tokenlessVisitors.markChecked(visitor)
+                null
+            }
+
+            HttpStatusCode.Forbidden.value -> {
+                "media_forbidden"
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    private suspend fun mintToken(
+        key: PoTokenRequestKey,
+        tokenPlan: TokenPlan,
+    ): PoTokenResult? =
+        if (tokenPlan.acceptedKinds == null) {
+            tokenProvider.getPoToken(key.videoId, key.visitorData, key.cookie)
+        } else {
+            tokenProvider.getPoToken(key.videoId, key.visitorData, key.cookie, tokenPlan.acceptedKinds)
+        }
+
     private suspend fun tryTokenizedPlayer(
         selectedClient: SelectedClient,
         tokenPlan: TokenPlan,
@@ -953,7 +1091,7 @@ internal class PlayerClientDirector(
                     } else {
                         requestBudget
                             .prefetchToken(tokenKey) {
-                                tokenProvider.getPoToken(videoId, visitorData, tokenKey.cookie)
+                                mintToken(tokenKey, tokenPlan)
                             }.result
                             .await()
                     }
@@ -1050,6 +1188,8 @@ internal class PlayerClientDirector(
         encryptedHostFlags: String?,
         requestBudget: PlayerRequestBudget,
         bearerToken: String? = null,
+        closeConnection: Boolean = false,
+        repeat: Boolean = false,
     ): PlayerResponseReceipt? {
         // Bearer requests are never remembered so the credential cannot outlive its single use.
         val key =
@@ -1065,7 +1205,7 @@ internal class PlayerClientDirector(
             } else {
                 null
             }
-        if (key != null && requestBudget.hasResponse(key)) {
+        if (key != null && !repeat && requestBudget.hasResponse(key)) {
             logger.d(TAG, "player response reused", details = mapOf("client" to client.clientName))
             return requestBudget.response(key)
         }
@@ -1086,6 +1226,8 @@ internal class PlayerClientDirector(
                         requestSession = requestSession,
                         encryptedHostFlags = encryptedHostFlags,
                         bearerToken = bearerToken,
+                        closeConnection = closeConnection,
+                        onMissingStatus = { requestSession.visitorData?.let(requestBudget::markAnsweredEmpty) },
                     )
                 }
             } catch (error: TimeoutCancellationException) {
@@ -1119,6 +1261,8 @@ internal class PlayerClientDirector(
         requestSession: InnerTube.SessionSnapshot,
         encryptedHostFlags: String?,
         bearerToken: String? = null,
+        closeConnection: Boolean = false,
+        onMissingStatus: () -> Unit = {},
     ): PlayerResponseReceipt? {
         val startTime = Clock.System.now().toEpochMilliseconds()
         var serverEpochSeconds: Long? = null
@@ -1142,13 +1286,14 @@ internal class PlayerClientDirector(
                     requestSession = requestSession,
                     encryptedHostFlags = encryptedHostFlags,
                     maxBytes = MAX_PLAYER_RESPONSE_BYTES,
+                    closeConnection = closeConnection,
                     onServerTime = { serverEpochSeconds = it },
                 )
             }
         val receivedAtEpochSeconds = now().epochSeconds
         val response =
             withContext(Dispatchers.Default) {
-                parsePlayerResponse(payload, videoId, client, startTime)
+                parsePlayerResponse(payload, videoId, client, startTime, onMissingStatus)
             } ?: return null
         return PlayerResponseReceipt(
             response = response,
@@ -1164,6 +1309,7 @@ internal class PlayerClientDirector(
         videoId: String,
         client: YouTubeClient,
         startTime: Long,
+        onMissingStatus: () -> Unit,
     ): PlayerResponse? {
         when (PlayerResponseJsonScanner.inspect(payload)) {
             PlayerJsonInspection.UNBOUNDED -> {
@@ -1194,6 +1340,7 @@ internal class PlayerClientDirector(
             when {
                 error is MissingFieldException && "playabilityStatus" in error.missingFields -> {
                     logger.d(TAG, "player response missing status", details = details)
+                    onMissingStatus()
                 }
 
                 else -> {
@@ -1397,6 +1544,9 @@ internal class PlayerClientDirector(
         manifest?.let { "${it.id}__${if (usedPoToken) "po" else "nopo"}" }
             ?: client.legacyProfileId(usedPoToken)
 
+    /** Sends neither an account nor a PO token, so nothing ties its requests to the session's visitor. */
+    private fun SelectedClient.worksWithAnyVisitor(): Boolean = manifest?.isAnonymousAndTokenless() == true
+
     private fun SelectedClient.canUsePoTokens(): Boolean = tokenPlan().canMint
 
     private fun SelectedClient.requiresPoTokens(premiumEntitlement: Boolean): Boolean = tokenPlan(premiumEntitlement).tokenRequired
@@ -1424,6 +1574,7 @@ internal class PlayerClientDirector(
                 gvsBinding = PoTokenBinding.VIDEO_ID.takeIf { client.useWebPoTokens },
                 playerRequired = client.requirePoToken,
                 gvsRequired = client.useWebPoTokens,
+                acceptedKinds = null,
             )
         }
 
@@ -1433,11 +1584,14 @@ internal class PlayerClientDirector(
                     rule.providers.any { provider -> provider in tokenProvider.capabilities.providers }
             }
 
+        val gvsBinding = compatibleBinding(declaredManifest.poTokens.gvs)
         return TokenPlan(
             playerBinding = compatibleBinding(declaredManifest.poTokens.player),
-            gvsBinding = compatibleBinding(declaredManifest.poTokens.gvs),
+            gvsBinding = gvsBinding,
             playerRequired = !declaredManifest.poTokens.player.isSatisfiedByPremium(premiumEntitlement),
             gvsRequired = !declaredManifest.poTokens.gvs.isSatisfiedByPremium(premiumEntitlement),
+            // One mint supplies both tokens, and media servers are the stricter side.
+            acceptedKinds = declaredManifest.poTokens.let { if (gvsBinding != null) it.gvs else it.player }.providers,
         )
     }
 
@@ -1467,6 +1621,8 @@ internal class PlayerClientDirector(
         val gvsBinding: PoTokenBinding?,
         val playerRequired: Boolean,
         val gvsRequired: Boolean,
+        /** Null when a host strategy selected a client without a manifest, so nothing limits the kinds. */
+        val acceptedKinds: Set<PoTokenProviderKind>?,
     ) {
         val canMint: Boolean
             get() = playerBinding != null || gvsBinding != null
@@ -1644,11 +1800,26 @@ internal class PlayerRequestBudget(
     private val responses = mutableMapOf<PlayerRequestKey, PlayerResponseReceipt?>()
     private val failedRequests = mutableMapOf<PlayerRequestKey, Throwable>()
     private val healthReports = mutableSetOf<Pair<String, String>>()
+    private val visitorsAnsweredEmpty = mutableSetOf<String>()
+    private val repeatedRequests = mutableSetOf<Pair<YouTubeClient, String>>()
     private val unavailableTokens = mutableSetOf<PoTokenRequestKey>()
     private val mintedTokens = mutableMapOf<PoTokenRequestKey, PoTokenResult>()
 
     /** Set once visitor bootstrap fails, so later tokenized clients in this extraction do not repeat it. */
     var visitorUnavailable: Boolean = false
+
+    /** True once per client and visitor, so later passes keep the repeated answer. */
+    fun mayRepeat(
+        client: YouTubeClient,
+        visitor: String,
+    ): Boolean = repeatedRequests.add(client to visitor)
+
+    /** YouTube answered this visitor without even a playability status. */
+    fun wasAnsweredEmpty(visitor: String): Boolean = visitor in visitorsAnsweredEmpty
+
+    fun markAnsweredEmpty(visitor: String) {
+        visitorsAnsweredEmpty += visitor
+    }
 
     fun isTokenUnavailable(key: PoTokenRequestKey): Boolean = key in unavailableTokens
 
@@ -1716,6 +1887,12 @@ internal class PlayerRequestBudget(
             val current = remainingCount.load()
             if (current <= limit || remainingCount.compareAndSet(current, limit)) return
         }
+    }
+
+    /** For a repeated request that must not count against the clients still to try. */
+    @OptIn(ExperimentalAtomicApi::class)
+    fun allowExtraRequest() {
+        remainingCount.addAndFetch(1)
     }
 
     fun consume() {

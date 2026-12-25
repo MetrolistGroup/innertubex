@@ -237,7 +237,7 @@ class ExtractionLatencyBenchmarkTest {
         latency: Long,
         beforeMint: suspend () -> Unit = {},
     ) = object : TokenProvider {
-        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
         override suspend fun getPoToken(
             videoId: String,

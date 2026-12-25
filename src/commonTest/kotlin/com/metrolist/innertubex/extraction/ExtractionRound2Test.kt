@@ -80,7 +80,7 @@ class ExtractionRound2Test {
                     ContentHints(isAgeRestricted = age).let { if (premium) it.withPremium() else it },
                     authenticated = true,
                     premium = premium,
-                    availablePoTokenProviders = setOf(PoTokenProviderKind.WEB_BOTGUARD),
+                    availablePoTokenProviders = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION),
                     javaScriptRuntimeAvailable = true,
                 ),
             ).candidates
@@ -383,20 +383,20 @@ class ExtractionRound2Test {
                         started.complete(Unit)
                         awaitCancellation()
                     }
-                val extractor = extractor(InnerTube(client), parser, FixedStrategy("VISIONOS"), budget = 150.milliseconds)
+                val extractor = extractor(InnerTube(client), parser, FixedStrategy("TVHTML5_DOWNGRADED"), budget = 150.milliseconds)
                 val prewarm = launch { extractor.prewarm() }
                 started.await()
                 try {
                     val failure =
                         assertFailsWith<StreamResolveException> {
-                            extractor.extract("video", ContentHints(playbackClientOverrideId = "VISIONOS"))
+                            extractor.extract("video", ContentHints(playbackClientOverrideId = "TVHTML5_DOWNGRADED"))
                         }
                     assertTrue(failure.cause is PlayerRequestBudgetExhaustedException)
                     assertEquals(1, parser.watches)
                     val extraction =
                         launch(
                             start = CoroutineStart.UNDISPATCHED,
-                        ) { extractor.extract("video", ContentHints(playbackClientOverrideId = "VISIONOS")) }
+                        ) { extractor.extract("video", ContentHints(playbackClientOverrideId = "TVHTML5_DOWNGRADED")) }
                     extraction.cancelAndJoin()
                     assertTrue(extraction.isCancelled)
                 } finally {
@@ -574,7 +574,7 @@ class ExtractionRound2Test {
         private val beforeMint: suspend () -> Unit = {},
     ) : TokenProvider {
         var calls = 0
-        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
         override suspend fun getPoToken(
             videoId: String,
