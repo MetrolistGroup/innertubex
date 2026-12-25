@@ -15,6 +15,7 @@ that `0.x` releases may contain breaking API changes.
 - `WebViewTokenProvider` mints PO tokens on Android in a WebView with its own process. `PageBoundTokenProvider` and
   `PageBoundPoTokenMinter` do the same in a browser page that an iOS or desktop host supplies.
 - `streamingTokenSupplier` attaches PO tokens to SABR streams that started without one.
+- `StreamExtractor.prewarm(mintPoToken)` can leave the PO token out, for apps whose first stream needs none.
 - `TokenProvider.supportsPoTokenKinds`, and a `getPoToken` overload that names the accepted token kinds.
 - `WatchReporter` sends playback and watch time reports for the account's history.
 - `youTubeLocale` maps language tags to a language and region YouTube accepts.
@@ -30,7 +31,8 @@ that `0.x` releases may contain breaking API changes.
   anonymous clients fail. Forcing `VISIONOS`, `VISIONOS_0_1` or `VISIONOS_SABR` skips the watch page too, and
   `prewarm()` fetches visitor data even without a token provider.
 - `PoTokenProviderKind.WEB_BOTGUARD` tokens are no longer used for media. YouTube's media servers refused every such
-  token in tests. Providers that also offer `WEBPAGE_ATTESTATION` are asked for that kind.
+  token in tests. Providers that also offer `WEBPAGE_ATTESTATION` are asked for that kind, and `prewarm()` no longer
+  starts a provider that offers only `WEB_BOTGUARD`.
 - Scoped the `WEB_REMIX` video client demotion to non-SABR clients so `WEB_REMIX_SABR` ranks ahead of
   token-required clients when resolving video.
 - Measured the 80-second late-token wait threshold from `initialPlayerTimeMs` instead of zero so mid-song

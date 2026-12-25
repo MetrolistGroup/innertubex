@@ -35,11 +35,18 @@ import kotlin.time.TimeSource
  * Bounded Kotlin player signature/n deobfuscation. Faraday supplies optional landmarks;
  * unknown players use PlayerProgram discovery. Unsupported players fail closed, without a JS fallback.
  */
-class YouTubeCipherService(
+class YouTubeCipherService internal constructor(
     private val httpClient: HttpClient,
-    private val remotePlayerConfigStore: RemotePlayerConfigStore? = null,
-    private val logger: InnerTubeLogger = InnerTubeLogger.NONE,
+    private val remotePlayerConfigStore: RemotePlayerConfigStore?,
+    private val logger: InnerTubeLogger,
+    private val retryDelay: suspend (Long) -> Unit,
 ) : ExtractionCipherService {
+    constructor(
+        httpClient: HttpClient,
+        remotePlayerConfigStore: RemotePlayerConfigStore? = null,
+        logger: InnerTubeLogger = InnerTubeLogger.NONE,
+    ) : this(httpClient, remotePlayerConfigStore, logger, { delay(it) })
+
     private class PlayerScriptHttpException(
         status: Int,
         val retryable: Boolean,
@@ -542,7 +549,7 @@ class YouTubeCipherService(
                     if ((e is PlayerScriptHttpException && !e.retryable) || e is ResponseTooLargeException || attempt == 2) throw e
                 }
                 cacheMutex.withLock { check(generation == disposeGeneration) { "Player operation disposed" } }
-                delay(250L shl attempt)
+                retryDelay(250L shl attempt)
             }
             throw lastFailure ?: IllegalStateException("Player script request failed")
         } ?: throw IllegalStateException("Player script download budget exhausted")

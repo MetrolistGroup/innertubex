@@ -9,6 +9,7 @@ import com.metrolist.innertubex.extraction.strategy.ClientHealthMonitor
 import com.metrolist.innertubex.extraction.strategy.ContentAwareFallbackStrategy
 import com.metrolist.innertubex.extraction.strategy.InMemoryClientHealthMonitor
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
+import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.metrolist.innertubex.i
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.models.response.MAX_PRE_ROLL_WAIT_MS
@@ -96,6 +97,9 @@ class InnerTubeExtractor internal constructor(
         // An unusable cached config is refetched immediately, so the TTL only bounds idle staleness.
         private const val PLAYER_CONFIG_CACHE_TTL_MS = 3 * 60 * 60 * 1000L
         private const val PREWARM_VIDEO_ID = "dQw4w9WgXcQ"
+
+        // Media servers refuse WEB_BOTGUARD tokens, so warming that minter speeds up no playback.
+        private val PREWARM_TOKEN_KINDS = PoTokenProviderKind.entries.toSet() - PoTokenProviderKind.WEB_BOTGUARD
         private const val WEB_EMBEDDED_PLAYER_ID = "WEB_EMBEDDED_PLAYER"
         private val PO_TOKEN_PREFETCH_TIMEOUT = 18.seconds
         private val VISITOR_DATA_TIMEOUT = 5.seconds
@@ -414,7 +418,9 @@ class InnerTubeExtractor internal constructor(
         return audioBitrate > baselineBitrate
     }
 
-    override suspend fun prewarm() {
+    override suspend fun prewarm(): Unit = prewarm(mintPoToken = true)
+
+    override suspend fun prewarm(mintPoToken: Boolean) {
         val startMs = Clock.System.now().toEpochMilliseconds()
         try {
             coroutineScope {
@@ -430,14 +436,17 @@ class InnerTubeExtractor internal constructor(
                         }
                     }
 
+                // Only a provider that is ready now: a failed mint would make it refuse the first real request for a while.
+                fun canWarmToken() = mintPoToken && tokenProvider.capabilities.providers.any { it in PREWARM_TOKEN_KINDS }
+
                 fun warmToken(visitorData: String?) =
-                    visitorData?.takeIf { it.isNotBlank() && tokenProvider.capabilities.providers.isNotEmpty() }?.let {
+                    visitorData?.takeIf { it.isNotBlank() && canWarmToken() }?.let {
                         async {
                             currentExtractionSession(session)
                             val token =
                                 withTimeoutOrNull(PO_TOKEN_PREFETCH_TIMEOUT) {
                                     try {
-                                        tokenProvider.getPoToken(PREWARM_VIDEO_ID, it, session.cookie)
+                                        tokenProvider.getPoToken(PREWARM_VIDEO_ID, it, session.cookie, PREWARM_TOKEN_KINDS)
                                     } catch (e: CancellationException) {
                                         throw e
                                     } catch (_: Exception) {
