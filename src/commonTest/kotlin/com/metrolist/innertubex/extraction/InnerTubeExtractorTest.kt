@@ -2474,6 +2474,39 @@ class InnerTubeExtractorTest {
         }
 
     @Test
+    fun prewarmSkipsProvidersWhoseTokensMediaRefuses() =
+        runBlocking {
+            val client = jsonClient(DIRECT_RESPONSE)
+            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
+            var mints = 0
+            val tokenProvider =
+                object : TokenProvider {
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult {
+                        mints++
+                        return PoTokenResult("player-token", "video-token", visitorData)
+                    }
+                }
+            try {
+                InnerTubeExtractor(
+                    CountingParser(),
+                    PlayerClientDirector(innerTube, DirectFallback, tokenProvider),
+                    AudioOnlyCipherService,
+                    innerTube,
+                    tokenProvider = tokenProvider,
+                ).prewarm()
+                assertEquals(0, mints)
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
     fun sabrResponseBuildsAudioBootstrap() =
         runBlocking {
             val client = jsonClient(SABR_RESPONSE)

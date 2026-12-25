@@ -1,6 +1,7 @@
 package com.metrolist.innertubex.extraction
 
 import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.cipher.YouTubeCipherService
 import com.metrolist.innertubex.extraction.strategy.ClientFailureKind
 import com.metrolist.innertubex.extraction.strategy.ClientFallbackStrategy
@@ -356,7 +357,8 @@ class ExtractionRound2Test {
                         )
                     },
                 ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
-            val cipher = YouTubeCipherService(client)
+            // Only the deadline can end this delay, so a stalled host cannot start the retry first.
+            val cipher = YouTubeCipherService(client, null, InnerTubeLogger.NONE) { awaitCancellation() }
             try {
                 val failure =
                     assertFailsWith<StreamResolveException> {
@@ -364,7 +366,7 @@ class ExtractionRound2Test {
                             .extract("video", ContentHints(playbackClientOverrideId = "VISIONOS"))
                     }
                 assertTrue(failure.cause is PlayerRequestBudgetExhaustedException)
-                // A slow host can spend the whole budget before the first download; the retry must never start.
+                // A slow host can spend the whole budget before the first download.
                 assertTrue(downloads <= 1)
             } finally {
                 cipher.dispose()
