@@ -81,6 +81,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -291,7 +292,9 @@ class InnerTube(
     private data class VisitorDataFlight(
         val sessionIdentity: SessionSnapshot,
         val result: CompletableDeferred<String?>,
-    )
+    ) {
+        var job: Job? = null
+    }
 
     private data class SessionBoundRequest(
         val session: SessionSnapshot,
@@ -2379,9 +2382,10 @@ class InnerTube(
                     ?.takeIf { it.sessionIdentity == sessionIdentity && !it.result.isCompleted }
                     ?.result
                     ?: CompletableDeferred<String?>().also { result ->
-                        visitorDataFlight = VisitorDataFlight(sessionIdentity, result)
-                        visitorDataScope
-                            .launch {
+                        val flight = VisitorDataFlight(sessionIdentity, result)
+                        visitorDataFlight = flight
+                        flight.job =
+                            visitorDataScope.launch {
                                 val outcome =
                                     runCatching {
                                         withTimeoutOrNull(
@@ -2405,12 +2409,31 @@ class InnerTube(
                                     }
                                 }
                                 outcome.fold(result::complete, result::completeExceptionally)
-                            }.invokeOnCompletion { cause ->
-                                if (cause != null) result.completeExceptionally(cause)
                             }
+                        flight.job?.invokeOnCompletion { cause ->
+                            if (cause != null) result.completeExceptionally(cause)
+                        }
                     }
             }
         return deferred.await()
+    }
+
+    /**
+     * Stops a visitor fetch that a caller no longer waits for. If it published its visitor later, it would cancel the
+     * requests that have gone on with another one.
+     */
+    internal suspend fun abandonVisitorDataFetch(requestSession: SessionSnapshot) {
+        val sessionIdentity = requestSession.copy(visitorData = null)
+        val flight =
+            visitorDataFetchMutex.withLock {
+                visitorDataFlight?.takeIf { it.sessionIdentity == sessionIdentity }?.also {
+                    visitorDataFlight = null
+                    visitorDataFailure = sessionIdentity to TimeSource.Monotonic.markNow()
+                    // Other waiters go on without a visitor instead of failing with the cancelled fetch.
+                    it.result.complete(null)
+                }
+            }
+        flight?.job?.cancelAndJoin()
     }
 
     private suspend fun fetchFreshVisitorDataNetwork(requestSession: SessionSnapshot): String? =

@@ -16,6 +16,7 @@ import com.metrolist.innertubex.extraction.strategy.InMemoryClientHealthMonitor
 import com.metrolist.innertubex.extraction.strategy.JavaScriptRequirement
 import com.metrolist.innertubex.extraction.strategy.PlaybackClientCatalog
 import com.metrolist.innertubex.extraction.strategy.PlaybackTransportPreference
+import com.metrolist.innertubex.extraction.strategy.PoTokenProviderKind
 import com.metrolist.innertubex.extraction.strategy.PoTokenRequirement
 import com.metrolist.innertubex.extraction.strategy.PoTokenRule
 import com.metrolist.innertubex.extraction.strategy.SelectedClient
@@ -768,7 +769,7 @@ internal class PlayerClientDirector(
             if (overlappedMint != null) {
                 val prefetch =
                     requestBudget.prefetchToken(overlappedMint) {
-                        tokenProvider.getPoToken(videoId, overlappedMint.visitorData, overlappedMint.cookie)
+                        tokenProvider.getPoToken(videoId, overlappedMint.visitorData, overlappedMint.cookie, tokenPlan.acceptedKinds)
                     }
                 return tryUntokenizedFirst(
                     selectedClient,
@@ -1080,7 +1081,7 @@ internal class PlayerClientDirector(
                     } else {
                         requestBudget
                             .prefetchToken(tokenKey) {
-                                tokenProvider.getPoToken(videoId, visitorData, tokenKey.cookie)
+                                tokenProvider.getPoToken(videoId, visitorData, tokenKey.cookie, tokenPlan.acceptedKinds)
                             }.result
                             .await()
                     }
@@ -1563,6 +1564,7 @@ internal class PlayerClientDirector(
                 gvsBinding = PoTokenBinding.VIDEO_ID.takeIf { client.useWebPoTokens },
                 playerRequired = client.requirePoToken,
                 gvsRequired = client.useWebPoTokens,
+                acceptedKinds = tokenProvider.capabilities.providers,
             )
         }
 
@@ -1572,11 +1574,14 @@ internal class PlayerClientDirector(
                     rule.providers.any { provider -> provider in tokenProvider.capabilities.providers }
             }
 
+        val gvsBinding = compatibleBinding(declaredManifest.poTokens.gvs)
         return TokenPlan(
             playerBinding = compatibleBinding(declaredManifest.poTokens.player),
-            gvsBinding = compatibleBinding(declaredManifest.poTokens.gvs),
+            gvsBinding = gvsBinding,
             playerRequired = !declaredManifest.poTokens.player.isSatisfiedByPremium(premiumEntitlement),
             gvsRequired = !declaredManifest.poTokens.gvs.isSatisfiedByPremium(premiumEntitlement),
+            // One mint supplies both tokens, and media servers are the stricter side.
+            acceptedKinds = declaredManifest.poTokens.let { if (gvsBinding != null) it.gvs else it.player }.providers,
         )
     }
 
@@ -1606,6 +1611,7 @@ internal class PlayerClientDirector(
         val gvsBinding: PoTokenBinding?,
         val playerRequired: Boolean,
         val gvsRequired: Boolean,
+        val acceptedKinds: Set<PoTokenProviderKind>,
     ) {
         val canMint: Boolean
             get() = playerBinding != null || gvsBinding != null

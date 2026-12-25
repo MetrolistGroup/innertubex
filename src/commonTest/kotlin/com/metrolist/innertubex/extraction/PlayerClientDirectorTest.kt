@@ -782,6 +782,49 @@ class PlayerClientDirectorTest {
         }
 
     @Test
+    fun mediaTokensAreMintedOnlyAsKindsThatMediaServersAccept() =
+        runBlocking {
+            val client = client { TOKEN_PLAYER_RESPONSE }
+            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
+            val requestedKinds = mutableListOf<Set<PoTokenProviderKind>?>()
+            val provider =
+                object : TokenProvider {
+                    override val capabilities =
+                        TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD, PoTokenProviderKind.WEBPAGE_ATTESTATION))
+
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult {
+                        requestedKinds += null
+                        return PoTokenResult("player-token", "stream-token", visitorData)
+                    }
+
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                        acceptedKinds: Set<PoTokenProviderKind>,
+                    ): PoTokenResult {
+                        requestedKinds += acceptedKinds
+                        return PoTokenResult("player-token", "stream-token", visitorData)
+                    }
+                }
+            for (id in listOf("WEB_REMIX_SABR", "WEB_SABR")) {
+                val manifest = checkNotNull(PlaybackClientCatalog.findManifest(id))
+                PlayerClientDirector(innerTube, fixed(manifest), provider).fetchPlayerResponses(
+                    "video",
+                    PlayerConfig("https://www.youtube.com/s/player/x/base.js", null, null, null),
+                    ContentHints(playbackClientOverrideId = id),
+                )
+            }
+            assertTrue(requestedKinds.isNotEmpty())
+            assertTrue(requestedKinds.all { it != null && PoTokenProviderKind.WEB_BOTGUARD !in it })
+            client.close()
+        }
+
+    @Test
     fun incompatibleProviderDoesNotStartAnUnusedOverlappedMint() =
         runBlocking {
             var tokenRequests = 0

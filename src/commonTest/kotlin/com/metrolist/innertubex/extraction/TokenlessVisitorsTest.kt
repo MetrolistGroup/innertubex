@@ -15,6 +15,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -61,6 +62,15 @@ class TokenlessVisitorsTest {
             val used = List(4) { async { visitors.replace("session") { it } } }.awaitAll()
             assertEquals(1, fetches)
             assertEquals(List(4) { "visitor-0" }, used)
+        }
+
+    @Test
+    fun replacementThatAnotherClientRefusesIsReplacedInTurn() =
+        runBlocking {
+            val visitors = visitors("first", "first", "second")
+            assertEquals("first", visitors.replace("session") { it })
+            assertEquals("second", visitors.replace("session") { visitor -> visitor.takeIf { it != "first" } })
+            assertEquals("second", visitors.visitorFor("session"))
         }
 
     @Test
@@ -182,6 +192,46 @@ class TokenlessVisitorsTest {
             assertEquals(0, watchPages)
         }
 
+    @Test
+    fun forcedClientTakesTheVisitorFromTheWatchPageWhenNoneCanBeFetched() =
+        withYouTube(
+            { json(if (it.visitor == "watch-visitor") DIRECT else UNPLAYABLE) },
+            sessionVisitor = null,
+            fetchedVisitors = false,
+            watchVisitor = "watch-visitor",
+        ) {
+            assertEquals("VISIONOS_0_1__nopo", play(ContentHints(playbackClientOverrideId = "VISIONOS_0_1")).profileId)
+            assertEquals(1, watchPages)
+        }
+
+    @Test
+    fun abandonedVisitorFetchPublishesNothing() =
+        runBlocking {
+            val asked = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            val client =
+                HttpClient(
+                    MockEngine {
+                        asked.complete(Unit)
+                        answer.await()
+                        respond(serviceWorker("late"))
+                    },
+                )
+            val tube = InnerTube(client, retryDelay = {})
+            try {
+                val session = tube.sessionSnapshot()
+                val waiter = async { tube.fetchFreshVisitorData(session) }
+                asked.await()
+                tube.abandonVisitorDataFetch(session)
+                answer.complete(Unit)
+                assertNull(waiter.await())
+                assertNull(tube.visitorData)
+            } finally {
+                tube.close()
+                client.close()
+            }
+        }
+
     private fun visitors(vararg fetched: String?): TokenlessVisitors {
         val remaining = fetched.toMutableList()
         return TokenlessVisitors { remaining.removeFirst() }
@@ -197,6 +247,8 @@ class TokenlessVisitorsTest {
         player: MockRequestHandleScope.(PlayerRequest) -> HttpResponseData,
         mediaStatus: (url: String) -> HttpStatusCode,
         sessionVisitor: String?,
+        fetchedVisitors: Boolean,
+        watchVisitor: String?,
     ) {
         val players = mutableListOf<PlayerRequest>()
         var visitorRequests = 0
@@ -216,8 +268,12 @@ class TokenlessVisitorsTest {
                             player(players.last())
                         }
 
+                        !fetchedVisitors -> {
+                            respond("", HttpStatusCode.ServiceUnavailable)
+                        }
+
                         else -> {
-                            respond(")]}'\n[[0,0,[[[${"0,".repeat(13)}\"fresh-${++visitorRequests}\"]]]]]")
+                            respond(serviceWorker("fresh-${++visitorRequests}"))
                         }
                     }
                 },
@@ -231,7 +287,12 @@ class TokenlessVisitorsTest {
                         useLoginCookies: Boolean,
                     ): PlayerConfig {
                         watchPages++
-                        error("Fixture watch page failure")
+                        return PlayerConfig(
+                            "https://www.youtube.com/s/player/test/base.js",
+                            123,
+                            watchVisitor ?: error("Fixture watch page failure"),
+                            null,
+                        )
                     }
                 },
                 PlayerClientDirector(tube, ContentAwareFallbackStrategy(), UnavailableTokenProvider),
@@ -261,9 +322,11 @@ class TokenlessVisitorsTest {
         player: MockRequestHandleScope.(PlayerRequest) -> HttpResponseData,
         mediaStatus: (url: String) -> HttpStatusCode = { HttpStatusCode.PartialContent },
         sessionVisitor: String? = "session",
+        fetchedVisitors: Boolean = true,
+        watchVisitor: String? = null,
         test: suspend YouTube.() -> Unit,
     ) = runBlocking {
-        val youTube = YouTube(player, mediaStatus, sessionVisitor)
+        val youTube = YouTube(player, mediaStatus, sessionVisitor, fetchedVisitors, watchVisitor)
         try {
             youTube.test()
         } finally {
@@ -272,6 +335,8 @@ class TokenlessVisitorsTest {
     }
 
     private companion object {
+        fun serviceWorker(visitor: String) = ")]}'\n[[0,0,[[[${"0,".repeat(13)}\"$visitor\"]]]]]"
+
         const val UNPLAYABLE = """{"playabilityStatus":{"status":"UNPLAYABLE"}}"""
         const val BOT_CHECK = """{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"""
         const val AGE_GATE = """{"playabilityStatus":{"status":"AGE_VERIFICATION_REQUIRED"}}"""

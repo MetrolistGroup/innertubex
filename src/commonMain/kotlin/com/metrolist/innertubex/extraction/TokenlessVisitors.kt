@@ -44,10 +44,10 @@ internal class TokenlessVisitors(
         mutex.withLock {
             val current = replacement.load()
             // Another extraction replaced it while this one waited for its answer.
-            if (current != null && current != refused) return@withLock attempt(current)
+            if (current != null && current != refused) attempt(current)?.let { return@withLock it }
             if (retryAfter?.hasPassedNow() == false) return@withLock null
             repeat(MAX_CANDIDATES) {
-                val fresh = fetch()?.takeIf { it.isNotBlank() && it != refused } ?: return@repeat
+                val fresh = fetch()?.takeIf { it.isNotBlank() && it != refused && it != current } ?: return@repeat
                 attempt(fresh)?.let { result ->
                     replacement.store(fresh)
                     return@withLock result

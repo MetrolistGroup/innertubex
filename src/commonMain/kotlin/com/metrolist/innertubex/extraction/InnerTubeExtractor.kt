@@ -731,7 +731,7 @@ class InnerTubeExtractor internal constructor(
                 audioQuality = audioQuality,
                 diagnostics = diagnostics,
             )
-        if (configFreeOverride) {
+        if (configFreeOverride && hasVisitorData) {
             extractConfigFree()?.let { return it }
             // A refusal stays one with the watch page. Only an answer that still needs the player script gains from it.
             val refused = diagnostics.failures.any { it.status != "OK" } || diagnostics.requestFailures.isNotEmpty()
@@ -844,6 +844,7 @@ class InnerTubeExtractor internal constructor(
                 currentCoroutineContext().ensureActive()
                 null
             }
+        if (visitorData.isNullOrBlank()) innerTube.abandonVisitorDataFetch(diagnostics.session)
         diagnostics.ensureSessionCurrent()
         if (visitorData.isNullOrBlank()) logger.d(TAG, "visitor data unavailable before extraction")
     }
