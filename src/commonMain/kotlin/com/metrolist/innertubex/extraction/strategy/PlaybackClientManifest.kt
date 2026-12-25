@@ -182,6 +182,15 @@ data class PlaybackClientManifest(
 
     internal fun isProgressiveOnly(): Boolean = transports == setOf(PlaybackTransport.PROGRESSIVE)
 
+    internal fun isAnonymousAndTokenless(): Boolean =
+        authentication == AuthenticationPolicy.UNSUPPORTED && !request.cookies &&
+            listOf(poTokens.player, poTokens.gvs).all { it.requirement == PoTokenRequirement.NONE }
+
+    /** Plays from a player response alone, without the watch page or the player script. */
+    internal fun isConfigFree(): Boolean =
+        isAnonymousAndTokenless() && !request.signatureTimestamp && !request.embedded &&
+            request.signatureCipher == JavaScriptRequirement.NEVER && request.nTransform == JavaScriptRequirement.NEVER
+
     fun supportsProvider(kinds: Set<PoTokenProviderKind>): Boolean {
         val requiredRules = listOf(poTokens.player, poTokens.gvs).filter { it.requirement == PoTokenRequirement.REQUIRED }
         return requiredRules.all { rule -> rule.providers.any { it in kinds } }

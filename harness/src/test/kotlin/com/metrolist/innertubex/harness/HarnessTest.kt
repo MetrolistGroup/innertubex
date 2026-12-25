@@ -385,7 +385,10 @@ class HarnessTest {
                     json(kotlinx.serialization.json.Json { ignoreUnknownKeys = true })
                 }
             }.use { http ->
-                val tube = com.metrolist.innertubex.InnerTube(http)
+                val tube =
+                    com.metrolist.innertubex
+                        .InnerTube(http)
+                        .also { it.visitorData = "synthetic-visitor" }
                 val cipher =
                     com.metrolist.innertubex.cipher
                         .YouTubeCipherService(http)

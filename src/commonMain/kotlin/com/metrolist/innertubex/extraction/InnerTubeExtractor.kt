@@ -98,6 +98,7 @@ class InnerTubeExtractor internal constructor(
         private const val PREWARM_VIDEO_ID = "dQw4w9WgXcQ"
         private const val WEB_EMBEDDED_PLAYER_ID = "WEB_EMBEDDED_PLAYER"
         private val PO_TOKEN_PREFETCH_TIMEOUT = 18.seconds
+        private val VISITOR_DATA_TIMEOUT = 5.seconds
         private const val TV_BEARER_PROVIDER_TIMEOUT_MS = 8_000L
         private val N_PARAMETER_REGEX = Regex("(?:[?&]|%26)n(?:=|%3[dD])", RegexOption.IGNORE_CASE)
         private val CODECS_REGEX = Regex("codecs=\"([^\"]+)\"")
@@ -422,11 +423,7 @@ class InnerTubeExtractor internal constructor(
                 val visitorFetch =
                     async {
                         try {
-                            if (tokenProvider.capabilities.providers.isNotEmpty()) {
-                                initialSession.visitorData ?: innerTube.fetchFreshVisitorData(initialSession)
-                            } else {
-                                null
-                            }
+                            initialSession.visitorData ?: innerTube.fetchFreshVisitorData(initialSession)
                         } catch (_: TimeoutCancellationException) {
                             currentCoroutineContext().ensureActive()
                             null
@@ -705,15 +702,21 @@ class InnerTubeExtractor internal constructor(
 
         val authenticatedPremiumHighQuality =
             hints.premium && audioQuality == AudioQuality.HIGH && innerTube.hasSapCookieAuth()
-        val configFreeEligible =
+        val configFreeOverride =
+            hints.playbackClientOverrideId?.let(PlaybackClientCatalog::findManifest)?.isConfigFree() == true
+        val configFreeContent =
             hints.playbackClientOverrideId == null &&
-                (!hints.wantVideo || !innerTube.sessionSnapshot().visitorData.isNullOrBlank()) &&
                 hints.isAgeRestricted != true &&
                 hints.isUploaded != true && hints.isLive != true &&
                 !authenticatedPremiumHighQuality
+        // The visitor request answers in a fraction of the time the watch page needs, and these clients need nothing else.
+        if (configFreeOverride || (configFreeContent && hints.isKidsContent != true && clientDirector.usesAutomaticCatalog)) {
+            ensureVisitorData(diagnostics)
+        }
+        val hasVisitorData = !innerTube.sessionSnapshot().visitorData.isNullOrBlank()
+        val configFreeEligible = configFreeContent && (!hints.wantVideo || hasVisitorData)
         val deferConfigFree =
-            configFreeEligible && hints.isKidsContent != true && !hints.sabrFirst &&
-                innerTube.sessionSnapshot().visitorData.isNullOrBlank() &&
+            configFreeEligible && hints.isKidsContent != true && !hints.sabrFirst && !hasVisitorData &&
                 clientDirector.includesVisitorBackedLegacy(excludedClients)
 
         suspend fun extractConfigFree(): ExtractedStream? =
@@ -728,6 +731,14 @@ class InnerTubeExtractor internal constructor(
                 audioQuality = audioQuality,
                 diagnostics = diagnostics,
             )
+        if (configFreeOverride) {
+            extractConfigFree()?.let { return it }
+            // A refusal stays one with the watch page. Only an answer that still needs the player script gains from it.
+            val refused = diagnostics.failures.any { it.status != "OK" } || diagnostics.requestFailures.isNotEmpty()
+            if (refused) throwExtractionFailure(diagnostics)
+            // The next pass reuses the answer but does not start without a request left.
+            diagnostics.requestBudget.allowExtraRequest()
+        }
         if (configFreeEligible && !deferConfigFree) extractConfigFree()?.let { return it }
         if (diagnostics.unavailable) throwExtractionFailure(diagnostics)
 
@@ -820,6 +831,21 @@ class InnerTubeExtractor internal constructor(
         }
 
         throwExtractionFailure(diagnostics)
+    }
+
+    /** Best effort: without visitor data the watch page supplies it. */
+    private suspend fun ensureVisitorData(diagnostics: ExtractionDiagnostics) {
+        if (!diagnostics.session.visitorData.isNullOrBlank() || diagnostics.requestBudget.visitorUnavailable) return
+        val timeout = diagnostics.requestBudget.timeLeftOrNull(VISITOR_DATA_TIMEOUT) ?: return
+        val visitorData =
+            try {
+                withTimeoutOrNull(timeout) { innerTube.fetchFreshVisitorData(diagnostics.session) }
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+        diagnostics.ensureSessionCurrent()
+        if (visitorData.isNullOrBlank()) logger.d(TAG, "visitor data unavailable before extraction")
     }
 
     private fun shouldTryUnknownKidsFallback(

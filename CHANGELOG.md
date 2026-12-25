@@ -26,6 +26,11 @@ that `0.x` releases may contain breaking API changes.
 
 ### Changed
 
+- A cold start asks for visitor data and then for the stream. It no longer downloads the watch page first unless the
+  anonymous clients fail. Forcing `VISIONOS`, `VISIONOS_0_1` or `VISIONOS_SABR` skips the watch page too, and
+  `prewarm()` fetches visitor data even without a token provider.
+- `PoTokenProviderKind.WEB_BOTGUARD` tokens are no longer used for media. YouTube's media servers refused every such
+  token in tests. Providers that also offer `WEBPAGE_ATTESTATION` are asked for that kind.
 - Scoped the `WEB_REMIX` video client demotion to non-SABR clients so `WEB_REMIX_SABR` ranks ahead of
   token-required clients when resolving video.
 - Measured the 80-second late-token wait threshold from `initialPlayerTimeMs` instead of zero so mid-song
@@ -34,6 +39,12 @@ that `0.x` releases may contain breaking API changes.
 
 ### Fixed
 
+- The visionOS clients failed with "unplayable" or a bot check after a few songs, because YouTube refuses them on
+  connections that already carried other requests. Their player requests now use a new connection each on Android and
+  desktop, and a refused one is repeated once.
+- About one visitor ID in four always failed with a visionOS client, either with HTTP 400 or with media that stops
+  after about a minute. The library now detects such a visitor and uses another one for these clients. The session's own
+  visitor data stays as it is.
 - Every signed-in request of a brand-account session names the account with `X-Goog-PageId`. Browse, search, like,
   subscribe and playlist requests left it out unless the session also had a `dataSyncId`.
 - Every request failed with HTTP 400 on devices whose locale YouTube does not know, such as English in Poland (`en-PL`)

@@ -210,7 +210,7 @@ class PlayerClientDirectorTest {
                 val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
                 val provider =
                     object : TokenProvider {
-                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                         override suspend fun getPoToken(
                             videoId: String,
@@ -320,7 +320,7 @@ class PlayerClientDirectorTest {
             val failures = mutableListOf<ClientFailureKind>()
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -536,7 +536,7 @@ class PlayerClientDirectorTest {
             try {
                 val provider =
                     object : TokenProvider {
-                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                         override suspend fun getPoToken(
                             videoId: String,
@@ -661,7 +661,7 @@ class PlayerClientDirectorTest {
             var tokenRequests = 0
             val tokenProvider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -842,7 +842,7 @@ class PlayerClientDirectorTest {
                     val provider =
                         object : TokenProvider {
                             override val capabilities =
-                                TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD), usesWebView = true)
+                                TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION), usesWebView = true)
 
                             override suspend fun getPoToken(
                                 videoId: String,
@@ -957,7 +957,8 @@ class PlayerClientDirectorTest {
                 var tokenRequests = 0
                 val provider =
                     object : TokenProvider {
-                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD), usesWebView = true)
+                        override val capabilities =
+                            TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION), usesWebView = true)
 
                         override suspend fun getPoToken(
                             videoId: String,
@@ -1023,7 +1024,7 @@ class PlayerClientDirectorTest {
                 var tokenRequests = 0
                 val provider =
                     object : TokenProvider {
-                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                        override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                         override suspend fun getPoToken(
                             videoId: String,
@@ -1061,7 +1062,7 @@ class PlayerClientDirectorTest {
             var tokenRequests = 0
             val provider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,
@@ -1207,7 +1208,7 @@ class PlayerClientDirectorTest {
             val manifest = checkNotNull(PlaybackClientCatalog.findManifest("WEB_SABR"))
             val tokenProvider =
                 object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION))
 
                     override suspend fun getPoToken(
                         videoId: String,

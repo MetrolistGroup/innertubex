@@ -28,7 +28,9 @@ object PlaybackClientCatalog {
 
     private val webProviders =
         setOf(PoTokenProviderKind.WEB_BOTGUARD, PoTokenProviderKind.WEBPAGE_ATTESTATION, PoTokenProviderKind.EXTERNAL)
-    private val webSabrProviders = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION, PoTokenProviderKind.EXTERNAL)
+
+    /** YouTube's media servers refuse `WEB_BOTGUARD` tokens, which are minted outside a real browser page. */
+    private val pageBoundProviders = setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION, PoTokenProviderKind.EXTERNAL)
     private val androidProviders = setOf(PoTokenProviderKind.ANDROID_DROIDGUARD, PoTokenProviderKind.EXTERNAL)
     private val iosProviders = setOf(PoTokenProviderKind.IOS_ATTESTATION, PoTokenProviderKind.EXTERNAL)
 
@@ -42,17 +44,15 @@ object PlaybackClientCatalog {
         PoTokenRule(
             PoTokenRequirement.REQUIRED,
             PoTokenBinding.VIDEO_ID,
-            webProviders,
+            pageBoundProviders,
             premiumMayBypass = true,
         )
     private val webGvsOptional =
-        PoTokenRule(PoTokenRequirement.OPTIONAL, PoTokenBinding.VIDEO_ID, webProviders)
+        PoTokenRule(PoTokenRequirement.OPTIONAL, PoTokenBinding.VIDEO_ID, pageBoundProviders)
     private val webSabrSessionPlayerRequired =
-        PoTokenRule(PoTokenRequirement.REQUIRED, PoTokenBinding.VISITOR_DATA, webSabrProviders)
+        PoTokenRule(PoTokenRequirement.REQUIRED, PoTokenBinding.VISITOR_DATA, pageBoundProviders)
     private val pageBoundGvsRequired =
-        PoTokenRule(PoTokenRequirement.REQUIRED, PoTokenBinding.VIDEO_ID, webSabrProviders)
-    private val webSabrGvsOptional =
-        PoTokenRule(PoTokenRequirement.OPTIONAL, PoTokenBinding.VIDEO_ID, webSabrProviders)
+        PoTokenRule(PoTokenRequirement.REQUIRED, PoTokenBinding.VIDEO_ID, pageBoundProviders)
     private val androidPlayerOptional =
         PoTokenRule(PoTokenRequirement.OPTIONAL, PoTokenBinding.VISITOR_DATA, androidProviders)
     private val androidGvsOptional =
@@ -134,7 +134,9 @@ object PlaybackClientCatalog {
                         "normal and non-age-gated explicit audio, signed in and out, with 90-second playback and " +
                         "bidirectional seeks; age-gated and account-restricted explicit media fail in under a second. " +
                         "Public selection stays probe-only without visitor context; internal automatic extraction " +
-                        "tries visitor-backed audio only. Earlier HTTP 400 reports and other content remain unverified.",
+                        "tries visitor-backed audio only. Some visitors always get HTTP 400 or an " +
+                        "empty response (2 of 48 in December 2026), so those are replaced. Complete files download " +
+                        "without a PO token. Other content remains unverified.",
             ),
             manifest(
                 id = "ANDROID_VR_1_65_10",
@@ -451,7 +453,7 @@ object PlaybackClientCatalog {
                 priority = 52,
                 authentication = AuthenticationPolicy.OPTIONAL,
                 transports = setOf(PlaybackTransport.SABR),
-                poTokens = ClientPoTokenCapabilities(player = webPlayerNotRequired, gvs = webSabrGvsOptional),
+                poTokens = ClientPoTokenCapabilities(player = webPlayerNotRequired, gvs = webGvsOptional),
                 request = webRequest,
                 content =
                     ClientContentCapabilities(
