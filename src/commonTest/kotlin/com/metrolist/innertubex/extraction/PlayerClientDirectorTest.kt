@@ -825,6 +825,36 @@ class PlayerClientDirectorTest {
         }
 
     @Test
+    fun hostStrategyWithoutManifestsStillMintsFromAProviderThatDeclaresNoKinds() =
+        runBlocking {
+            val client = client { TOKEN_PLAYER_RESPONSE }
+            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
+            var mints = 0
+            val provider =
+                object : TokenProvider {
+                    override suspend fun getPoToken(
+                        videoId: String,
+                        visitorData: String,
+                        cookie: String?,
+                    ): PoTokenResult {
+                        mints++
+                        return PoTokenResult("player-token", "stream-token", visitorData)
+                    }
+                }
+            val strategy =
+                object : ClientFallbackStrategy {
+                    override fun resolveClients(hints: ContentHints) = listOf(YouTubeClient.WEB_REMIX.copy(clientVersion = "host-version"))
+
+                    override fun selectClients(request: ClientSelectionRequest) =
+                        ClientSelectionResult(resolveClients(request.hints).map { SelectedClient(it, null) })
+                }
+            PlayerClientDirector(innerTube, strategy, provider)
+                .fetchPlayerResponses("video", PlayerConfig("https://www.youtube.com/s/player/x/base.js", null, null, null), ContentHints())
+            assertEquals(1, mints)
+            client.close()
+        }
+
+    @Test
     fun incompatibleProviderDoesNotStartAnUnusedOverlappedMint() =
         runBlocking {
             var tokenRequests = 0

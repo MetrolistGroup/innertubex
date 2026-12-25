@@ -769,7 +769,7 @@ internal class PlayerClientDirector(
             if (overlappedMint != null) {
                 val prefetch =
                     requestBudget.prefetchToken(overlappedMint) {
-                        tokenProvider.getPoToken(videoId, overlappedMint.visitorData, overlappedMint.cookie, tokenPlan.acceptedKinds)
+                        mintToken(overlappedMint, tokenPlan)
                     }
                 return tryUntokenizedFirst(
                     selectedClient,
@@ -1026,6 +1026,16 @@ internal class PlayerClientDirector(
         }
     }
 
+    private suspend fun mintToken(
+        key: PoTokenRequestKey,
+        tokenPlan: TokenPlan,
+    ): PoTokenResult? =
+        if (tokenPlan.acceptedKinds == null) {
+            tokenProvider.getPoToken(key.videoId, key.visitorData, key.cookie)
+        } else {
+            tokenProvider.getPoToken(key.videoId, key.visitorData, key.cookie, tokenPlan.acceptedKinds)
+        }
+
     private suspend fun tryTokenizedPlayer(
         selectedClient: SelectedClient,
         tokenPlan: TokenPlan,
@@ -1081,7 +1091,7 @@ internal class PlayerClientDirector(
                     } else {
                         requestBudget
                             .prefetchToken(tokenKey) {
-                                tokenProvider.getPoToken(videoId, visitorData, tokenKey.cookie, tokenPlan.acceptedKinds)
+                                mintToken(tokenKey, tokenPlan)
                             }.result
                             .await()
                     }
@@ -1564,7 +1574,7 @@ internal class PlayerClientDirector(
                 gvsBinding = PoTokenBinding.VIDEO_ID.takeIf { client.useWebPoTokens },
                 playerRequired = client.requirePoToken,
                 gvsRequired = client.useWebPoTokens,
-                acceptedKinds = tokenProvider.capabilities.providers,
+                acceptedKinds = null,
             )
         }
 
@@ -1611,7 +1621,8 @@ internal class PlayerClientDirector(
         val gvsBinding: PoTokenBinding?,
         val playerRequired: Boolean,
         val gvsRequired: Boolean,
-        val acceptedKinds: Set<PoTokenProviderKind>,
+        /** Null when a host strategy selected a client without a manifest, so nothing limits the kinds. */
+        val acceptedKinds: Set<PoTokenProviderKind>?,
     ) {
         val canMint: Boolean
             get() = playerBinding != null || gvsBinding != null

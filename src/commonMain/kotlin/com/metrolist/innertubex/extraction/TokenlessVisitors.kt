@@ -58,7 +58,7 @@ internal class TokenlessVisitors(
         }
 
     private companion object {
-        /** About one visitor in five is refused by one client or another. */
+        /** About one visitor in four is refused by one client or another. */
         const val MAX_CANDIDATES = 3
         val RETRY_DELAY = 5.minutes
     }
