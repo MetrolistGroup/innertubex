@@ -57,6 +57,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.HttpStatement
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HeadersBuilder
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -658,8 +659,14 @@ class InnerTube(
             try {
                 if (!keepErrorBody && !response.status.isSuccess()) {
                     // Status and Retry-After stay available; a slow error body no longer delays fallback.
+                    // Ktor rejects a body that is shorter than its declared length, which would hide the status.
+                    val headers =
+                        Headers.build {
+                            appendAll(response.headers)
+                            remove(HttpHeaders.ContentLength)
+                        }
                     return@execute response.call
-                        .replaceResponse { ByteReadChannel.Empty }
+                        .replaceResponse(headers) { ByteReadChannel.Empty }
                         .save()
                         .response
                 }
