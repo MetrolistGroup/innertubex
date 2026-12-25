@@ -56,6 +56,10 @@ kotlin {
             implementation(libs.ktor.serialization.kotlinx.json)
             implementation("com.github.MetrolistGroup.quackjs:quackjs:0.1.4")
         }
+        androidMain.dependencies {
+            // Provides Dispatchers.Main for the token WebView.
+            implementation(libs.kotlinx.coroutines.android)
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.ktor.client.mock)

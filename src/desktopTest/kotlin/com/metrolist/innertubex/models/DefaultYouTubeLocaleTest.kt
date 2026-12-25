@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 
 class DefaultYouTubeLocaleTest {
     @Test
-    fun preservesLanguageScriptAndRegion() {
+    fun keepsTheRegionalVariantsYouTubeHas() {
         val locale =
             Locale
                 .Builder()
@@ -15,7 +15,13 @@ class DefaultYouTubeLocaleTest {
                 .setRegion("TW")
                 .build()
 
-        assertEquals(YouTubeLocale(gl = "TW", hl = "zh-Hant-TW"), systemYouTubeLocale(locale))
+        assertEquals(YouTubeLocale(gl = "TW", hl = "zh-TW"), systemYouTubeLocale(locale))
+    }
+
+    @Test
+    fun dropsRegionsAndExtensionsYouTubeAnswers400To() {
+        assertEquals(YouTubeLocale(gl = "PL", hl = "en"), systemYouTubeLocale(Locale.forLanguageTag("en-PL")))
+        assertEquals(YouTubeLocale(gl = "PL", hl = "pl"), systemYouTubeLocale(Locale.forLanguageTag("pl-PL-u-mu-celsius")))
     }
 
     @Test

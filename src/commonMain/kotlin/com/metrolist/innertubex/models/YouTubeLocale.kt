@@ -8,6 +8,8 @@ data class YouTubeLocale(
     val hl: String,
 ) {
     internal fun acceptLanguageHeader(): String {
+        // A blank language leaves the choice to YouTube; "-PL" would not be a valid tag.
+        if (hl.isBlank()) return "*"
         val languageTag = hl.replace('_', '-')
         val regionalTag = if ('-' in languageTag || gl.isEmpty()) languageTag else "$languageTag-$gl"
         val fallback = languageTag.substringBefore('-')

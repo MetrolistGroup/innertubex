@@ -93,9 +93,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.readByteArray
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -157,6 +161,13 @@ class InnerTube(
         private const val MAX_UPLOAD_START_RESPONSE_BYTES = 64 * 1024
         private const val MAX_IMAGE_UPLOAD_RESPONSE_BYTES = 64 * 1024
         private val IMAGE_UPLOAD_JSON = Json { ignoreUnknownKeys = true }
+
+        @OptIn(ExperimentalSerializationApi::class)
+        private val CONTEXT_JSON =
+            Json {
+                explicitNulls = false
+                encodeDefaults = true
+            }
         private const val MAX_UPLOAD_BYTES = 300L * 1024 * 1024
         private const val VISITOR_FETCH_TIMEOUT_MS = 15_000L
         private const val SERVICE_WORKER_VISITOR_TIMEOUT_MS = 4_000L
@@ -593,6 +604,7 @@ class InnerTube(
             }
             if (setLogin && client.loginSupported && !session.cookie.isNullOrBlank()) {
                 append("X-Goog-AuthUser", session.authUser)
+                appendDelegatedSession(session)
                 val sapisid = session.sapisid
                 if (!sapisid.isNullOrBlank()) {
                     sapisidAuthHeader(origin, sapisid)?.let { append(HttpHeaders.Authorization, it) }
@@ -879,6 +891,38 @@ class InnerTube(
     }
 
     /**
+     * Posts to an endpoint that has no typed body. [account] signs the request with the current login and binds it to
+     * that session; without a login it fails the way YouTube would, with a 401. Set [retry] to false for mutations.
+     */
+    internal suspend fun postEndpoint(
+        endpoint: String,
+        client: YouTubeClient,
+        account: Boolean = false,
+        retry: Boolean = true,
+        body: JsonObjectBuilder.() -> Unit,
+    ): HttpResponse {
+        val requestSession = sessionSnapshot()
+        if (account && !hasSapCookieAuth(requestSession)) throw InnerTubeHttpException(endpoint, HttpStatusCode.Unauthorized)
+        val context =
+            client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId.takeIf { account })
+        val payload =
+            buildJsonObject {
+                put("context", CONTEXT_JSON.encodeToJsonElement(context))
+                body()
+            }
+        return executeRequest(
+            operation = endpoint,
+            requestSession = requestSession.takeIf { account },
+            retryTransientFailures = retry,
+        ) {
+            postClient(client, requestSession, account).postBounded(endpoint, keepErrorBody = false) {
+                ytClient(client, requestSession, setLogin = account, includeAccountCookies = account)
+                setBody(payload)
+            }
+        }
+    }
+
+    /**
      * Returns the video ID YouTube Music now serves for [videoId], or null when it is unchanged or unknown.
      * Re-released catalogue tracks keep their old ID, which every player client reports as unavailable.
      */
@@ -1114,7 +1158,6 @@ class InnerTube(
                 "authEligible=${client.loginSupported} hasDataSync=${!requestSession.dataSyncId.isNullOrBlank()}",
         )
         ytClient(requestClient, requestSession, setLogin = true, visitorData = visitorDataForRequest)
-        if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
         setBody(
             buildPlayerBody(
                 client = requestClient,
@@ -1284,9 +1327,10 @@ class InnerTube(
         params: String? = null,
         continuation: String? = null,
         requestVisitorData: String?,
+        setLogin: Boolean = false,
     ): HttpResponse {
         val requestSession = sessionSnapshot()
-        val setLoginForRequest = requestSession.useLoginForBrowse
+        val setLoginForRequest = setLogin || requestSession.useLoginForBrowse
         val visitorDataForRequest = if (requestVisitorData != null) sanitizeVisitorData(requestVisitorData) else requestSession.visitorData
         return executeRequest(operation = "next", requestSession = requestSession.takeIf { setLoginForRequest && client.loginSupported }) {
             postClient(client, requestSession, setLoginForRequest).postBounded("next", keepErrorBody = false) {
@@ -1878,7 +1922,6 @@ class InnerTube(
     ) = executeMutation("performCommentAction", requestSession) { requestSession ->
         postClient(client, requestSession).postBounded("comment/perform_comment_action") {
             ytClient(client, requestSession, setLogin = true)
-            if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
             setBody(
                 PerformCommentActionBody(
                     context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
@@ -1904,7 +1947,6 @@ class InnerTube(
         return executeMutation("createComment", requestSession) { requestSession ->
             postClient(client, requestSession).postBounded("comment/create_comment") {
                 ytClient(client, requestSession, setLogin = true)
-                if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
                 setBody(
                     CreateCommentBody(
                         context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
@@ -1930,7 +1972,6 @@ class InnerTube(
     ) = executeMutation("createCommentReply", requestSession) { requestSession ->
         postClient(client, requestSession).postBounded("comment/create_comment_reply") {
             ytClient(client, requestSession, setLogin = true)
-            if (client.loginSupported && !requestSession.cookie.isNullOrBlank()) headers { appendDelegatedSession(requestSession) }
             setBody(
                 CreateCommentReplyBody(
                     context = client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
@@ -2458,22 +2499,20 @@ private fun injectPrefCookie(
     hl: String,
     gl: String,
 ): String {
-    if (cookie.isNullOrBlank()) return "PREF=hl=$hl&gl=$gl"
+    val localeParts = listOfNotNull(hl.ifBlank { null }?.let { "hl=$it" }, gl.ifBlank { null }?.let { "gl=$it" })
+    if (cookie.isNullOrBlank()) return "PREF=${localeParts.joinToString("&")}"
     val parts = cookie.split(";").map { it.trim() }.filter { it.isNotEmpty() }
     val prefParts = mutableListOf<String>()
     val otherParts = mutableListOf<String>()
-    var foundPref = false
     for (part in parts) {
         if (part.startsWith("PREF=", ignoreCase = true)) {
-            foundPref = true
             val prefValue = part.substringAfter("=")
             prefValue.split("&").filterTo(prefParts) { !it.startsWith("hl=") && !it.startsWith("gl=") }
         } else {
             otherParts.add(part)
         }
     }
-    prefParts.add(0, "hl=$hl")
-    prefParts.add(1, "gl=$gl")
+    prefParts.addAll(0, localeParts)
     val newPref = "PREF=${prefParts.joinToString("&")}"
     return (otherParts + newPref).joinToString("; ")
 }

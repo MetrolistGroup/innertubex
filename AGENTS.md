@@ -1,6 +1,7 @@
 # InnerTubeX Library
 
-This repository contains the reusable Android/JVM KMP InnerTubeX client, cipher/EJS, and SABR/UMP implementation.
+This repository contains the reusable Kotlin Multiplatform InnerTubeX client: requests, parsed YouTube and YouTube Music
+pages, player ciphers, PO token minting, stream extraction and SABR/UMP. It runs on Android, desktop JVM and iOS.
 
 ## Boundaries
 
@@ -9,6 +10,8 @@ This repository contains the reusable Android/JVM KMP InnerTubeX client, cipher/
 - Never log cookies, auth values, PO tokens, signed media URLs, media titles, or account identifiers.
 - Never attach credentials to a caller-provided URL without validating its scheme, host, and endpoint path.
 - Bound all remote response bodies and protocol allocations before materializing them in memory.
+- Parsed plain YouTube pages live in `youtube`, YouTube Music pages in `pages`. Parser fixtures must be signed-out
+  recordings without account data or real commenters.
 - Keep Android and desktop JVM source-set implementations in parity.
 - Do not add hardcoded locale fallbacks; callers or the system locale must provide locale values.
 

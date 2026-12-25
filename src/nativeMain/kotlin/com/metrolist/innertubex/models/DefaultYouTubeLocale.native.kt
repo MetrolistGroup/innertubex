@@ -8,13 +8,7 @@ import platform.Foundation.preferredLanguages
 
 internal actual fun defaultYouTubeLocale(): YouTubeLocale {
     val current = NSLocale.currentLocale
-    val language =
-        (NSLocale.preferredLanguages.firstOrNull() as? String)
-            ?.takeIf(String::isNotBlank)
-            ?: current.localeIdentifier
-    val preferred = NSLocale(language)
-    return YouTubeLocale(
-        gl = (preferred.countryCode ?: current.countryCode).orEmpty().uppercase(),
-        hl = language.substringBefore('@').replace('_', '-'),
-    )
+    val preferred = NSLocale.preferredLanguages.filterIsInstance<String>().filter(String::isNotBlank)
+    val locale = youTubeLocale(preferred.ifEmpty { listOf(current.localeIdentifier) })
+    return if (locale.gl.isNotEmpty()) locale else locale.copy(gl = current.countryCode.orEmpty().uppercase())
 }
