@@ -41,6 +41,8 @@ that `0.x` releases may contain breaking API changes.
 
 ### Fixed
 
+- A refused request whose response declared a length failed with "Content-Length mismatch" instead of
+  `InnerTubeHttpException`, which hid its status. YouTube's HTTP 403 for too many searches is one such response.
 - The visionOS clients failed with "unplayable" or a bot check after a few songs, because YouTube refuses them on
   connections that already carried other requests. Their player requests now use a new connection each on Android and
   desktop, and a refused one is repeated once.

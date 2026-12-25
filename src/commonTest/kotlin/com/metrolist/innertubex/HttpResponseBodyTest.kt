@@ -9,6 +9,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.prepareGet
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteChannel
@@ -194,6 +195,23 @@ class HttpResponseBodyTest {
             assertEquals("{}", response.bodyAsTextLimited(1024))
             assertEquals("{}", response.bodyAsTextLimited(1024))
             assertEquals(JsonObject(emptyMap()), response.body<JsonObject>())
+            innerTube.close()
+            client.close()
+        }
+
+    @Test
+    fun refusedRequestsWithDeclaredLengthKeepTheirStatus() =
+        runBlocking {
+            val page = "We're sorry, automated queries"
+            val client =
+                HttpClient(
+                    MockEngine {
+                        respond(page, HttpStatusCode.Forbidden, headersOf(HttpHeaders.ContentLength, page.length.toString()))
+                    },
+                )
+            val innerTube = InnerTube(client, retryDelay = {})
+            val error = assertFailsWith<InnerTubeHttpException> { innerTube.search(YouTubeClient.WEB_REMIX, "query") }
+            assertEquals(HttpStatusCode.Forbidden, error.status)
             innerTube.close()
             client.close()
         }
