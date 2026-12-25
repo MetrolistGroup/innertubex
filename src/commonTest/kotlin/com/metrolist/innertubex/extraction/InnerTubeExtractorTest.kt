@@ -2474,36 +2474,49 @@ class InnerTubeExtractorTest {
         }
 
     @Test
-    fun prewarmSkipsProvidersWhoseTokensMediaRefuses() =
+    fun prewarmMintsOnlyUsefulTokensFromReadyProviders() =
         runBlocking {
-            val client = jsonClient(DIRECT_RESPONSE)
-            val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
-            var mints = 0
-            val tokenProvider =
-                object : TokenProvider {
-                    override val capabilities = TokenProviderCapabilities(setOf(PoTokenProviderKind.WEB_BOTGUARD))
+            suspend fun mints(
+                ready: Set<PoTokenProviderKind>,
+                mintPoToken: Boolean = true,
+            ): Int {
+                val client = jsonClient(DIRECT_RESPONSE)
+                val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
+                var mints = 0
+                val tokenProvider =
+                    object : TokenProvider {
+                        override val capabilities = TokenProviderCapabilities(ready)
 
-                    override suspend fun getPoToken(
-                        videoId: String,
-                        visitorData: String,
-                        cookie: String?,
-                    ): PoTokenResult {
-                        mints++
-                        return PoTokenResult("player-token", "video-token", visitorData)
+                        // Like a browser that starts on demand: it accepts the kind before it is ready.
+                        override fun supportsPoTokenKinds(kinds: Set<PoTokenProviderKind>) = true
+
+                        override suspend fun getPoToken(
+                            videoId: String,
+                            visitorData: String,
+                            cookie: String?,
+                        ): PoTokenResult {
+                            mints++
+                            return PoTokenResult("player-token", "video-token", visitorData)
+                        }
                     }
+                try {
+                    InnerTubeExtractor(
+                        CountingParser(),
+                        PlayerClientDirector(innerTube, DirectFallback, tokenProvider),
+                        AudioOnlyCipherService,
+                        innerTube,
+                        tokenProvider = tokenProvider,
+                    ).prewarm(mintPoToken)
+                } finally {
+                    client.close()
                 }
-            try {
-                InnerTubeExtractor(
-                    CountingParser(),
-                    PlayerClientDirector(innerTube, DirectFallback, tokenProvider),
-                    AudioOnlyCipherService,
-                    innerTube,
-                    tokenProvider = tokenProvider,
-                ).prewarm()
-                assertEquals(0, mints)
-            } finally {
-                client.close()
+                return mints
             }
+
+            assertEquals(1, mints(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION)))
+            assertEquals(0, mints(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION), mintPoToken = false))
+            assertEquals(0, mints(setOf(PoTokenProviderKind.WEB_BOTGUARD)), "media servers refuse these tokens")
+            assertEquals(0, mints(emptySet()), "a provider that is not ready must not start a mint cooldown")
         }
 
     @Test

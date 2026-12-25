@@ -418,7 +418,9 @@ class InnerTubeExtractor internal constructor(
         return audioBitrate > baselineBitrate
     }
 
-    override suspend fun prewarm() {
+    override suspend fun prewarm(): Unit = prewarm(mintPoToken = true)
+
+    override suspend fun prewarm(mintPoToken: Boolean) {
         val startMs = Clock.System.now().toEpochMilliseconds()
         try {
             coroutineScope {
@@ -434,8 +436,11 @@ class InnerTubeExtractor internal constructor(
                         }
                     }
 
+                // Only a provider that is ready now: a failed mint would make it refuse the first real request for a while.
+                fun canWarmToken() = mintPoToken && tokenProvider.capabilities.providers.any { it in PREWARM_TOKEN_KINDS }
+
                 fun warmToken(visitorData: String?) =
-                    visitorData?.takeIf { it.isNotBlank() && tokenProvider.supportsPoTokenKinds(PREWARM_TOKEN_KINDS) }?.let {
+                    visitorData?.takeIf { it.isNotBlank() && canWarmToken() }?.let {
                         async {
                             currentExtractionSession(session)
                             val token =

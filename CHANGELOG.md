@@ -15,6 +15,7 @@ that `0.x` releases may contain breaking API changes.
 - `WebViewTokenProvider` mints PO tokens on Android in a WebView with its own process. `PageBoundTokenProvider` and
   `PageBoundPoTokenMinter` do the same in a browser page that an iOS or desktop host supplies.
 - `streamingTokenSupplier` attaches PO tokens to SABR streams that started without one.
+- `StreamExtractor.prewarm(mintPoToken)` can leave the PO token out, for apps whose first stream needs none.
 - `TokenProvider.supportsPoTokenKinds`, and a `getPoToken` overload that names the accepted token kinds.
 - `WatchReporter` sends playback and watch time reports for the account's history.
 - `youTubeLocale` maps language tags to a language and region YouTube accepts.
