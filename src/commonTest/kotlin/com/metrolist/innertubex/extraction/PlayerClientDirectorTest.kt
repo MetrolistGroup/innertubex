@@ -843,13 +843,21 @@ class PlayerClientDirectorTest {
                 }
             val strategy =
                 object : ClientFallbackStrategy {
-                    override fun resolveClients(hints: ContentHints) = listOf(YouTubeClient.WEB_REMIX.copy(clientVersion = "host-version"))
+                    // Only a playable answer waits for the token, and the fixture is playable through SABR.
+                    override fun resolveClients(hints: ContentHints) =
+                        listOf(YouTubeClient.WEB_REMIX.copy(clientVersion = "host-version", useSabr = true))
 
                     override fun selectClients(request: ClientSelectionRequest) =
                         ClientSelectionResult(resolveClients(request.hints).map { SelectedClient(it, null) })
                 }
-            PlayerClientDirector(innerTube, strategy, provider)
-                .fetchPlayerResponses("video", PlayerConfig("https://www.youtube.com/s/player/x/base.js", null, null, null), ContentHints())
+            val result =
+                PlayerClientDirector(innerTube, strategy, provider)
+                    .fetchPlayerResponses(
+                        "video",
+                        PlayerConfig("https://www.youtube.com/s/player/x/base.js", null, null, null),
+                        ContentHints(),
+                    )
+            assertEquals("stream-token", result.playableResponses.single().streamingDataPoToken)
             assertEquals(1, mints)
             client.close()
         }

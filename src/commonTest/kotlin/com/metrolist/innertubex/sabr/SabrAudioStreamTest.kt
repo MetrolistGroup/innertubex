@@ -1145,6 +1145,40 @@ class SabrAudioStreamTest {
         }
 
     @Test
+    fun trackThatEndsInsideADeliveredSegmentFails() =
+        runBlocking {
+            val chunks = mutableListOf<SabrChunk>()
+            val client =
+                steppedClient(
+                    steppedBody(
+                        {
+                            initializationResponsePrefix(endSegmentNumber = null) +
+                                segmentStart(2, sequenceNumber = 1, startRange = 4, contentLength = 3) + media(2, 5, 6, 7) + mediaEnd(2) +
+                                segmentStart(3, sequenceNumber = 2, startRange = 7, contentLength = 3, startMs = 1_000) + media(3, 8)
+                        },
+                        {
+                            chunks.awaitSize(3)
+                            umpPart(UmpPartType.END_OF_TRACK, byteArrayOf())
+                        },
+                        { awaitCancellation() },
+                    ),
+                )
+            val failure =
+                assertFailsWith<SabrProtocolException> {
+                    client.use {
+                        SabrAudioStream(it, bootstrap().copy(contentLengthBytes = null))
+                            .chunks(partialSegments = true)
+                            .collect(chunks::add)
+                    }
+                }
+            assertEquals("SABR stream ended inside segment 2", failure.message)
+            assertEquals(
+                listOf(Triple(1, listOf<Byte>(5, 6, 7), true), Triple(2, listOf<Byte>(8), false)),
+                chunks.drop(1).pieces(),
+            )
+        }
+
+    @Test
     fun partialSegmentsStartWithTheOneThatCoversTheSeek() =
         runBlocking {
             val chunks = mutableListOf<SabrChunk>()
@@ -3222,7 +3256,7 @@ class SabrAudioStreamTest {
     private fun completeResponse(endSegmentNumber: Int): ByteArray = initializationResponsePrefix(endSegmentNumber) + mediaResponseSuffix()
 
     private fun initializationResponsePrefix(
-        endSegmentNumber: Int,
+        endSegmentNumber: Int?,
         durationMs: Long = 1_000,
     ): ByteArray =
         umpPart(UmpPartType.FORMAT_INITIALIZATION_METADATA, initialization(endSegmentNumber, durationMs = durationMs)) +
@@ -3383,7 +3417,7 @@ class SabrAudioStreamTest {
             }.toByteArray()
 
     private fun initialization(
-        endSegmentNumber: Int,
+        endSegmentNumber: Int?,
         durationMs: Long = 1_000,
         itag: Int = 140,
         lastModified: Long = 100,
@@ -3396,7 +3430,7 @@ class SabrAudioStreamTest {
                     string(3, "x")
                 }
                 int64(3, durationMs)
-                int64(4, endSegmentNumber.toLong())
+                endSegmentNumber?.let { int64(4, it.toLong()) }
             }.toByteArray()
 
     private fun mediaHeader(

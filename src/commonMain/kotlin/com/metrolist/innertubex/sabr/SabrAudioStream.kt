@@ -337,6 +337,8 @@ private class SabrMediaStream(
             if (protectionPending) {
                 throw SabrProtocolException("SABR stream protection remains pending", SabrFailureKind.ATTESTATION_REQUIRED)
             }
+            // Without a declared last segment, a track can end while the next segment is still arriving.
+            partialHeader?.let { throw SabrProtocolException("SABR stream ended inside segment ${it.sequenceNumber}") }
             validateCompleteStream(
                 initialization = initialization,
                 initSegmentEmitted = initSegmentEmitted,
