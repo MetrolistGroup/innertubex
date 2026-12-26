@@ -16,6 +16,8 @@ internal object PlayerParser {
         return status.string("reason") ?: status.find("interstitialViewModel").text("description").orEmpty()
     }
 
+    fun isAccepted(root: JsonElement): Boolean = root.string("playabilityStatus", "status") == "OK"
+
     fun isConnectionRefusal(root: JsonElement): Boolean =
         root.string("playabilityStatus", "status").let { it == "LOGIN_REQUIRED" || it == "UNPLAYABLE" }
 

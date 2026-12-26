@@ -553,7 +553,11 @@ class InnerTubeExtractor internal constructor(
     }
 
     override suspend fun prewarm(hints: ContentHints) {
-        val diagnostics = ExtractionDiagnostics(maxPlayerRequests = 1, timeBudgetMs = VISITOR_CHECK_TIME_BUDGET_MS)
+        val diagnostics =
+            ExtractionDiagnostics(
+                maxPlayerRequests = 1,
+                requestBudget = PlayerRequestBudget(1, VISITOR_CHECK_TIME_BUDGET_MS.milliseconds, mayMintTokens = false),
+            )
         try {
             diagnostics.requestBudget.withinTime {
                 ensureVisitorData(diagnostics)

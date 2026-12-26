@@ -6,6 +6,7 @@ import com.metrolist.innertubex.bodyAsJsonObjectLimited
 import com.metrolist.innertubex.cipher.getTextOnDirectClient
 import com.metrolist.innertubex.fetchCaptionText
 import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.utils.ConnectionRepeats
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
@@ -71,6 +72,9 @@ public class YouTubePages(
     private val innerTube: InnerTube,
 ) {
     private val client = YouTubeClient.WEB
+
+    // Apart from the one for streams, whose requests go to another host with TLS sessions of its own.
+    private val connectionRepeats = ConnectionRepeats()
 
     public val isSignedIn: Boolean get() = innerTube.hasSapCookieAuth()
 
@@ -281,8 +285,9 @@ public class YouTubePages(
                 }.parse { it }
         var answer = request()
         // A refused connection looks like a video without captions or a warning.
-        var repeats = innerTube.connectionRepeats.limit
+        var repeats = connectionRepeats.limit
         while (repeats-- > 0 && PlayerParser.isConnectionRefusal(answer)) answer = request()
+        if (PlayerParser.isAccepted(answer)) connectionRepeats.markAccepted()
         return withContext(Dispatchers.Default) { transform(answer) }
     }
 

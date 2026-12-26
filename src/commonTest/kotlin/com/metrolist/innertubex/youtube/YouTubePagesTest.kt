@@ -100,6 +100,17 @@ class YouTubePagesTest {
         }
 
     @Test
+    fun oneRepeatIsEnoughAfterAnAcceptedRequest() =
+        runTest {
+            if (!canCloseConnections) return@runTest
+            val refused = HttpStatusCode.OK to """{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"""
+            val pages = scriptedPages(HttpStatusCode.OK to EXTRAS, refused, refused)
+            assertEquals(1, pages.playerExtras("video").captions.size)
+            assertTrue(pages.playerExtras("video").captions.isEmpty())
+            assertEquals(3, requests.size)
+        }
+
+    @Test
     fun refusedFieldMaskFallsBackToTheWholeAnswerAndStaysOff() =
         runTest {
             val pages =

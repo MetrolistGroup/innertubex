@@ -1747,6 +1747,7 @@ internal class PlayerRequestBudget(
     initial: Int,
     totalTime: Duration = DEFAULT_EXTRACTION_TIME_BUDGET,
     timeSource: TimeSource = TimeSource.Monotonic,
+    private val mayMintTokens: Boolean = true,
 ) {
     // Per-stage timeouts (player, visitor, token, media probe) otherwise stack across clients and config passes.
     private val deadline = timeSource.markNow() + totalTime
@@ -1831,7 +1832,7 @@ internal class PlayerRequestBudget(
         visitorsAnsweredEmpty += visitor
     }
 
-    fun isTokenUnavailable(key: PoTokenRequestKey): Boolean = key in unavailableTokens
+    fun isTokenUnavailable(key: PoTokenRequestKey): Boolean = !mayMintTokens || key in unavailableTokens
 
     /** Extraction-local: a minted token is reused by later clients with the same video/visitor/cookie binding. */
     fun mintedToken(key: PoTokenRequestKey): PoTokenResult? = mintedTokens[key]

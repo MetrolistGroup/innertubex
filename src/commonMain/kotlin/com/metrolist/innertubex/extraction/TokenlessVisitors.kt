@@ -40,7 +40,15 @@ internal class TokenlessVisitors(
     fun markChecked(
         visitor: String,
         forGood: Boolean,
-    ) = checked.store(Checked(visitor, if (forGood) null else timeSource.markNow() + RETRY_DELAY))
+    ) {
+        val result = Checked(visitor, if (forGood) null else timeSource.markNow() + RETRY_DELAY)
+        while (true) {
+            val known = checked.load()
+            // A check that ran alongside may already have had a definite answer.
+            if (!forGood && known?.visitor == visitor && known.until == null) return
+            if (checked.compareAndSet(known, result)) return
+        }
+    }
 
     /**
      * Runs [attempt] with visitors other than [refused] and keeps the first one that gets a result. When YouTube

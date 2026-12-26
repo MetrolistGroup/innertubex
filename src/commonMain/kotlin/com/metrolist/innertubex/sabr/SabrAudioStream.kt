@@ -803,7 +803,12 @@ private class SabrMediaStream(
             state: ResponseState,
         ) {
             if (!initSegmentEmitted) return
-            val partial = processor.partialSegment { header -> if (isNextSegment(header, state)) sentBytesOf(header) else null } ?: return
+            val finalSequence = initialization?.endSegmentNumber ?: Int.MAX_VALUE
+            val partial =
+                processor.partialSegment { header ->
+                    // The stream ends after the final segment, so a later one would never get its last piece.
+                    if (header.sequenceNumber <= finalSequence && isNextSegment(header, state)) sentBytesOf(header) else null
+                } ?: return
             scope.send(partial.toChunk(offset = partialBytesSent, isSegmentEnd = false))
             partialHeader = partial.header
             partialBytesSent += partial.data.size

@@ -62,8 +62,8 @@ public sealed interface PlayableStream {
         public fun audio(
             startMs: Long = 0L,
             playbackPositionMs: (() -> Long)? = null,
-            onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
             partialSegments: Boolean = false,
+            onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
         ): Flow<SabrChunk> =
             SabrAudioStream(
                 httpClient = innerTube.httpClient,
@@ -81,8 +81,8 @@ public sealed interface PlayableStream {
             variant: SabrVideoVariant? = null,
             startMs: Long = 0L,
             playbackPositionMs: (() -> Long)? = null,
-            onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
             partialSegments: Boolean = false,
+            onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
         ): Flow<SabrChunk> =
             SabrVideoStream(
                 httpClient = innerTube.httpClient,

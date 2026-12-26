@@ -137,6 +137,26 @@ class SabrCoreTest {
     }
 
     @Test
+    fun partialSegmentOfUnknownLengthHoldsItsLatestByteBack() {
+        val processor = SabrUmpProcessor()
+        processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 0)))
+        processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(1, 5)))
+        assertNull(processor.partialSegment { 0 })
+        processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(1, 6, 7)))
+        assertContentEquals(byteArrayOf(5, 6), processor.partialSegment { 0 }?.data)
+        assertNull(processor.partialSegment { 2 })
+    }
+
+    @Test
+    fun partialSegmentStaysWithinTheMemoryLimit() {
+        val processor = SabrUmpProcessor(maxCollectedSegmentSize = 100, maxPendingMediaBytes = 100)
+        processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 60)))
+        processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(1) + ByteArray(50)))
+        assertNull(processor.partialSegment { 0 })
+        assertEquals(40, processor.partialSegment { 10 }?.data?.size)
+    }
+
+    @Test
     fun processorAccountsForCapacityAndTransientGrowthCopies() {
         val processor = SabrUmpProcessor(maxCollectedSegmentSize = 16_384, maxPendingMediaBytes = 8_192)
         processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 0)))

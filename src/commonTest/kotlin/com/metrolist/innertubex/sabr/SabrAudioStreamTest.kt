@@ -1126,6 +1126,25 @@ class SabrAudioStreamTest {
         }
 
     @Test
+    fun partialSegmentsStopAtTheDeclaredEnd() =
+        runBlocking {
+            val client =
+                steppedClient(
+                    steppedBody(
+                        {
+                            initializationResponsePrefix(1) +
+                                segmentStart(2, sequenceNumber = 1, startRange = 4, contentLength = 3) + media(2, 5, 6, 7) + mediaEnd(2) +
+                                segmentStart(3, sequenceNumber = 2, startRange = 7, contentLength = 3) + media(3, 8)
+                        },
+                        // The response stays open, which the stream does not wait for after the final segment.
+                        { awaitCancellation() },
+                    ),
+                )
+            val chunks = client.use { SabrAudioStream(it, bootstrap()).chunks(partialSegments = true).toList() }
+            assertEquals(listOf(Triple(1, listOf<Byte>(5, 6, 7), true)), chunks.drop(1).pieces())
+        }
+
+    @Test
     fun partialSegmentsStartWithTheOneThatCoversTheSeek() =
         runBlocking {
             val chunks = mutableListOf<SabrChunk>()

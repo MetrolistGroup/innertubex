@@ -59,6 +59,20 @@ class TokenlessVisitorsTest {
         }
 
     @Test
+    fun unansweredCheckDoesNotReplaceADefiniteOne() {
+        val time = TestTimeSource()
+        val visitors = TokenlessVisitors(time) { null }
+        visitors.markChecked("session", forGood = true)
+        visitors.markChecked("session", forGood = false)
+        time += 6.minutes
+        assertFalse(visitors.needsCheck("session"))
+        visitors.markChecked("other", forGood = false)
+        assertFalse(visitors.needsCheck("other"))
+        time += 6.minutes
+        assertTrue(visitors.needsCheck("other"))
+    }
+
+    @Test
     fun concurrentRefusalsShareOneReplacement() =
         runBlocking {
             var fetches = 0

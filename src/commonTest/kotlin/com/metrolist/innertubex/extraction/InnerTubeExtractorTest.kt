@@ -2479,6 +2479,7 @@ class InnerTubeExtractorTest {
             suspend fun mints(
                 ready: Set<PoTokenProviderKind>,
                 mintPoToken: Boolean = true,
+                hints: ContentHints? = null,
             ): Int {
                 val client = jsonClient(DIRECT_RESPONSE)
                 val innerTube = InnerTube(client, retryDelay = {}).also { it.visitorData = "visitor" }
@@ -2500,13 +2501,25 @@ class InnerTubeExtractorTest {
                         }
                     }
                 try {
-                    InnerTubeExtractor(
-                        CountingParser(),
-                        PlayerClientDirector(innerTube, DirectFallback, tokenProvider),
-                        AudioOnlyCipherService,
-                        innerTube,
-                        tokenProvider = tokenProvider,
-                    ).prewarm(mintPoToken)
+                    val extractor =
+                        InnerTubeExtractor(
+                            CountingParser(),
+                            PlayerClientDirector(
+                                innerTube,
+                                if (hints ==
+                                    null
+                                ) {
+                                    DirectFallback
+                                } else {
+                                    ContentAwareFallbackStrategy()
+                                },
+                                tokenProvider,
+                            ),
+                            AudioOnlyCipherService,
+                            innerTube,
+                            tokenProvider = tokenProvider,
+                        )
+                    if (hints == null) extractor.prewarm(mintPoToken) else extractor.prewarm(hints)
                 } finally {
                     client.close()
                 }
@@ -2515,6 +2528,8 @@ class InnerTubeExtractorTest {
 
             assertEquals(1, mints(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION)))
             assertEquals(0, mints(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION), mintPoToken = false))
+            val tokenClient = ContentHints(playbackClientOverrideId = "WEB_REMIX_SABR")
+            assertEquals(0, mints(setOf(PoTokenProviderKind.WEBPAGE_ATTESTATION), hints = tokenClient))
             assertEquals(0, mints(setOf(PoTokenProviderKind.WEB_BOTGUARD)), "media servers refuse these tokens")
             assertEquals(0, mints(emptySet()), "a provider that is not ready must not start a mint cooldown")
         }
