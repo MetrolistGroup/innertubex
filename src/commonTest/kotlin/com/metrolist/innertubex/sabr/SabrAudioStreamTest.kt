@@ -1051,7 +1051,11 @@ class SabrAudioStreamTest {
                                 expectDelivered(3)
                                 mediaEnd(2)
                             },
-                            { media(3, 9) + mediaEnd(3) },
+                            {
+                                // Ktor reads ahead, so without waiting the rest of segment 2 could arrive with its start.
+                                chunks.awaitSize(if (partialSegments) 5 else 2)
+                                media(3, 9) + mediaEnd(3)
+                            },
                         ),
                     )
                 client.use {
