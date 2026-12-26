@@ -55,12 +55,15 @@ public sealed interface PlayableStream {
         /**
          * [playbackPositionMs] lets the stream pace itself to the player instead of downloading ahead without limit.
          * [onResponse] reports sizes and timings, which a bandwidth estimate can use.
+         * [partialSegments] delivers each segment in pieces while it downloads, so playback can start on its first
+         * frames. See [SabrChunk.isSegmentEnd].
          */
         @OptIn(ExperimentalSabrApi::class)
         public fun audio(
             startMs: Long = 0L,
             playbackPositionMs: (() -> Long)? = null,
             onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
+            partialSegments: Boolean = false,
         ): Flow<SabrChunk> =
             SabrAudioStream(
                 httpClient = innerTube.httpClient,
@@ -70,7 +73,7 @@ public sealed interface PlayableStream {
                 initialPlayerTimeMs = startMs,
                 logger = logger,
                 tokenSupplier = tokenSupplier,
-            ).chunks()
+            ).chunks(partialSegments)
 
         /** Without a [variant] this plays the rendition the extraction selected. */
         @OptIn(ExperimentalSabrApi::class)
@@ -79,6 +82,7 @@ public sealed interface PlayableStream {
             startMs: Long = 0L,
             playbackPositionMs: (() -> Long)? = null,
             onResponse: ((SabrResponseDiagnostics) -> Unit)? = null,
+            partialSegments: Boolean = false,
         ): Flow<SabrChunk> =
             SabrVideoStream(
                 httpClient = innerTube.httpClient,
@@ -88,7 +92,7 @@ public sealed interface PlayableStream {
                 initialPlayerTimeMs = startMs,
                 logger = logger,
                 tokenSupplier = tokenSupplier,
-            ).chunks()
+            ).chunks(partialSegments)
     }
 }
 
@@ -144,6 +148,12 @@ public class YouTubeStreams internal constructor(
 
     /** Fetches what the first [resolve] would otherwise wait for. */
     public suspend fun prewarm(): Unit = extractor.prewarm()
+
+    /**
+     * Fetches what the first [resolve] with these [hints] waits for when no client needs a player script or PO token.
+     * That is a few kilobytes, where the full [prewarm] loads a watch page and a script of more than a megabyte.
+     */
+    public suspend fun prewarm(hints: ContentHints): Unit = extractor.prewarm(hints)
 
     /**
      * Finds a stream for [videoId], or throws [StreamResolveException] with the reason there is none.

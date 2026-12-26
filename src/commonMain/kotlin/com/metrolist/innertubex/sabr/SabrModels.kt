@@ -157,13 +157,17 @@ data class SabrSegment(
     override fun hashCode(): Int = 31 * header.hashCode() + data.contentHashCode()
 }
 
+/** [data] is a whole segment, or one piece of it when the stream was asked for partial segments. */
 data class SabrChunk(
     val data: ByteArray,
     val startRange: Long,
     val isInitialization: Boolean,
     val sequenceNumber: Int?,
+    /** [startMs] and [durationMs] describe the whole segment on each of its pieces. */
     val startMs: Long?,
     val durationMs: Long?,
+    /** False while more pieces of this segment follow. */
+    val isSegmentEnd: Boolean = true,
 ) {
     val endRangeExclusive: Long
         get() {
@@ -178,6 +182,7 @@ data class SabrChunk(
             sequenceNumber == other.sequenceNumber &&
             startMs == other.startMs &&
             durationMs == other.durationMs &&
+            isSegmentEnd == other.isSegmentEnd &&
             data.contentEquals(other.data)
 
     override fun hashCode(): Int =
@@ -188,6 +193,7 @@ data class SabrChunk(
             sequenceNumber,
             startMs,
             durationMs,
+            isSegmentEnd,
         ).hashCode()
 }
 

@@ -245,6 +245,20 @@ internal class SabrUmpProcessor(
         segment.reservedBytes += bytes
     }
 
+    /**
+     * Copies what an unfinished segment has received beyond the offset [sentBytes] gives for its header; null skips it.
+     * A segment that has all its bytes is left to [SabrEvent.Segment], so that event always has some bytes to deliver.
+     */
+    fun partialSegment(sentBytes: (SabrMediaHeader) -> Int?): SabrSegment? {
+        for (pending in pendingSegments.values) {
+            val bytes = pending.bytes ?: continue
+            if (pending.byteCount >= pending.header.contentLength) continue
+            val sent = sentBytes(pending.header) ?: continue
+            if (pending.byteCount > sent) return SabrSegment(pending.header, bytes.copyOfRange(sent, pending.byteCount.toInt()))
+        }
+        return null
+    }
+
     private fun finalizeMedia(
         data: ByteArray,
         from: Int,

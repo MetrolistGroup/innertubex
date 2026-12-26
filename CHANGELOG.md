@@ -18,6 +18,9 @@ that `0.x` releases may contain breaking API changes.
   `PageBoundPoTokenMinter` do the same in a browser page that an iOS or desktop host supplies.
 - `streamingTokenSupplier` attaches PO tokens to SABR streams that started without one.
 - `StreamExtractor.prewarm(mintPoToken)` can leave the PO token out, for apps whose first stream needs none.
+- `YouTubeStreams.prewarm(hints)` and `StreamExtractor.prewarm(hints)` prepare only what clients without a player script
+  or PO token need. That costs a few kilobytes, so an app can call it at every start.
+- `PlayerExtras.contentWarning`, so captions, scrub previews and the content warning need one request.
 - `TokenProvider.supportsPoTokenKinds`, and a `getPoToken` overload that names the accepted token kinds.
 - `WatchReporter` sends playback and watch time reports for the account's history.
 - `youTubeLocale` maps language tags to a language and region YouTube accepts.
@@ -26,9 +29,14 @@ that `0.x` releases may contain breaking API changes.
   single tokenized `/player` call.
 - Optional `tokenSupplier` parameter on `SabrVideoStream` for late PO token attachment without blocking
   initial video segments.
+- SABR streams can deliver a segment in pieces while it downloads, with `chunks(partialSegments = true)` or the
+  `partialSegments` parameter of `PlayableStream.Sabr`. A player no longer waits for the whole first segment, which can
+  hold several megabytes of video, before it shows a frame. `SabrChunk.isSegmentEnd` marks the last piece.
 
 ### Changed
 
+- `YouTubePages.playerExtras` and `contentWarning` ask only for the fields they read, about 3 kB instead of 150 kB.
+- A video that the first client reports as missing no longer downloads the player script, about 1 MB, before failing.
 - A cold start asks for visitor data and then for the stream. It no longer downloads the watch page first unless the
   anonymous clients fail. Forcing `VISIONOS`, `VISIONOS_0_1` or `VISIONOS_SABR` skips the watch page too, and
   `prewarm()` fetches visitor data even without a token provider.
@@ -43,6 +51,14 @@ that `0.x` releases may contain breaking API changes.
 
 ### Fixed
 
+- A cold start on Android could take several seconds longer, because YouTube refuses the visionOS clients on most
+  connections that begin with a full TLS handshake. The first request and its only repeat could both hit one. Until a
+  request is accepted, a refused one is now repeated twice.
+- `YouTubePages.playerExtras` and `contentWarning` returned no captions, no scrub previews and no warning when YouTube
+  refused the connection. They now repeat the request on a new one.
+- A media check that got no answer ran again, for up to two seconds, for every song. It now waits five minutes.
+- Every SABR stream started from the beginning held its first segment back for up to 250 ms while the response kept
+  downloading. The segment that follows initialization directly is now delivered at once.
 - A refused request whose response declared a length failed with "Content-Length mismatch" instead of
   `InnerTubeHttpException`, which hid its status. YouTube's HTTP 403 for too many searches is one such response.
 - The visionOS clients failed with "unplayable" or a bot check after a few songs, because YouTube refuses them on

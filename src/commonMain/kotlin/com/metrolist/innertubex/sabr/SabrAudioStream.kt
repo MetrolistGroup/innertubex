@@ -73,7 +73,14 @@ class SabrAudioStream(
 
     fun bytes(): Flow<ByteArray> = chunks().map { it.data }
 
-    fun chunks(): Flow<SabrChunk> = delegate.chunks()
+    /** Emits one complete segment per chunk. */
+    fun chunks(): Flow<SabrChunk> = chunks(partialSegments = false)
+
+    /**
+     * With [partialSegments] a segment arrives in consecutive pieces as it downloads, so a player can start on its
+     * first frames. The last piece has [SabrChunk.isSegmentEnd] set. A retried request does not repeat bytes.
+     */
+    fun chunks(partialSegments: Boolean): Flow<SabrChunk> = delegate.chunks(partialSegments)
 }
 
 /** Fixed-format SABR video transport synchronized to an external playback clock. */
@@ -105,7 +112,14 @@ class SabrVideoStream(
 
     fun bytes(): Flow<ByteArray> = chunks().map { it.data }
 
-    fun chunks(): Flow<SabrChunk> = delegate.chunks()
+    /** Emits one complete segment per chunk. */
+    fun chunks(): Flow<SabrChunk> = chunks(partialSegments = false)
+
+    /**
+     * With [partialSegments] a segment arrives in consecutive pieces as it downloads, so a player can start on its
+     * first frames. The last piece has [SabrChunk.isSegmentEnd] set. A retried request does not repeat bytes.
+     */
+    fun chunks(partialSegments: Boolean): Flow<SabrChunk> = delegate.chunks(partialSegments)
 }
 
 private class SabrMediaStream(
@@ -133,10 +147,10 @@ private class SabrMediaStream(
             SabrMediaType.VIDEO -> bootstrap.selectedVideoContentLengthBytes
         }
 
-    fun chunks(): Flow<SabrChunk> = flow { emitAll(collectionChunks()) }
+    fun chunks(partialSegments: Boolean): Flow<SabrChunk> = flow { emitAll(collectionChunks(partialSegments)) }
 
-    private fun collectionChunks(): Flow<SabrChunk> {
-        val session = StreamSession()
+    private fun collectionChunks(partialSegments: Boolean): Flow<SabrChunk> {
+        val session = StreamSession(partialSegments)
         return channelFlow {
             session.run(this)
         }.buffer(0).catch { error ->
@@ -184,7 +198,9 @@ private class SabrMediaStream(
         }
     }
 
-    private inner class StreamSession {
+    private inner class StreamSession(
+        private val partialSegments: Boolean,
+    ) {
         var requestNumber = 0
         var lastResponseStatus: Int? = null
         var lastResponseContentType: String? = null
@@ -200,6 +216,11 @@ private class SabrMediaStream(
         private var initialized = false
         private var initialization: SabrFormatInitialization? = null
         private var initSegmentEmitted = false
+        private var initializationEnd = 0L
+
+        /** The segment whose first [partialBytesSent] bytes were delivered. It survives a retried request. */
+        private var partialHeader: SabrMediaHeader? = null
+        private var partialBytesSent = 0
         private var playbackCookie: ByteArray? = null
         private var targetAudioReadaheadMs = 0L
         private var maxTimeSinceLastRequestMs = 0L
@@ -583,6 +604,7 @@ private class SabrMediaStream(
                             processEvent(chunkEvents.removeFirst(), scope, state)
                             if (state.terminalProtection) break
                         }
+                        if (partialSegments && !state.terminalProtection) emitPartialSegment(scope, state)
                     } finally {
                         chunkEvents.clear()
                     }
@@ -648,6 +670,7 @@ private class SabrMediaStream(
                         if (!initSegmentEmitted) {
                             scope.send(segment.toChunk())
                             initSegmentEmitted = true
+                            initializationEnd = segment.header.startRange + segment.data.size
                             cumulativeStreamBytes += segment.data.size
                             emitAvailableMediaSegments(scope, state)
                         }
@@ -775,6 +798,53 @@ private class SabrMediaStream(
                 )
         }
 
+        private suspend fun emitPartialSegment(
+            scope: ProducerScope<SabrChunk>,
+            state: ResponseState,
+        ) {
+            if (!initSegmentEmitted) return
+            val partial = processor.partialSegment { header -> if (isNextSegment(header, state)) sentBytesOf(header) else null } ?: return
+            scope.send(partial.toChunk(offset = partialBytesSent, isSegmentEnd = false))
+            partialHeader = partial.header
+            partialBytesSent += partial.data.size
+        }
+
+        /** Whether the unfinished segment with this [header] is certain to be the one the stream emits next. */
+        private fun isNextSegment(
+            header: SabrMediaHeader,
+            state: ResponseState,
+        ): Boolean {
+            if (header.isInitSegment) return false
+            partialHeader?.let { return header.sequenceNumber == it.sequenceNumber }
+            lastSequenceNumber?.let { return header.sequenceNumber == it + 1 }
+            return if (state.requestPlayerTimeMs > 0L) coversSeek(header, state) else opensTrack(header)
+        }
+
+        /** Nothing can precede a segment that starts at the byte where initialization ends. */
+        private fun opensTrack(header: SabrMediaHeader): Boolean =
+            initializationEnd > 0L && header.startRange == initializationEnd && header.startMs <= START_TIME_TOLERANCE_MS &&
+                header.checkedEndTimeMs() > 0L
+
+        private fun coversSeek(
+            header: SabrMediaHeader,
+            state: ResponseState,
+        ): Boolean =
+            header.startMs - state.requestPlayerTimeMs <= START_TIME_TOLERANCE_MS &&
+                state.requestPlayerTimeMs < header.checkedEndTimeMs()
+
+        /** Bytes of this segment the consumer already has. A retry must resend the same segment for them to line up. */
+        private fun sentBytesOf(header: SabrMediaHeader): Int {
+            val partial = partialHeader ?: return 0
+            if (
+                header.sequenceNumber != partial.sequenceNumber ||
+                header.startRange != partial.startRange ||
+                header.contentLength != partial.contentLength
+            ) {
+                throw SabrProtocolException("SABR replaced segment ${partial.sequenceNumber} after part of it was delivered")
+            }
+            return partialBytesSent
+        }
+
         private suspend fun emitMediaSegment(
             scope: ProducerScope<SabrChunk>,
             state: ResponseState,
@@ -782,14 +852,16 @@ private class SabrMediaStream(
         ) {
             if (firstSequenceNumber == null) {
                 val startGapMs = segment.header.startMs - state.requestPlayerTimeMs
-                if (startGapMs > START_TIME_TOLERANCE_MS || segment.checkedEndTimeMs() <= state.requestPlayerTimeMs) {
+                if (startGapMs > START_TIME_TOLERANCE_MS || segment.header.checkedEndTimeMs() <= state.requestPlayerTimeMs) {
                     throw SabrProtocolException("SABR first media segment does not cover the requested start")
                 }
             }
-            scope.send(segment.toChunk())
+            scope.send(segment.withoutFirst(sentBytesOf(segment.header)).toChunk(offset = partialBytesSent))
+            partialHeader = null
+            partialBytesSent = 0
             if (firstSequenceNumber == null) firstSequenceNumber = segment.header.sequenceNumber
             lastSequenceNumber = segment.header.sequenceNumber
-            playerTimeMs = maxOf(playerTimeMs, segment.checkedEndTimeMs())
+            playerTimeMs = maxOf(playerTimeMs, segment.header.checkedEndTimeMs())
             cumulativeMediaBytes += segment.data.size
             cumulativeStreamBytes += segment.data.size
             cumulativeSegmentCount++
@@ -810,19 +882,26 @@ private class SabrMediaStream(
             }
             if (lastSequenceNumber == null) {
                 if (state.requestPlayerTimeMs > 0L) {
-                    state.pendingMediaBySequence.entries.removeAll { it.value.checkedEndTimeMs() <= state.requestPlayerTimeMs }
+                    state.pendingMediaBySequence.entries.removeAll { it.value.header.checkedEndTimeMs() <= state.requestPlayerTimeMs }
                 }
                 initialSeekSequence?.let { seekSequence ->
                     state.pendingMediaBySequence.keys
                         .filter { it < seekSequence }
                         .forEach(state.pendingMediaBySequence::remove)
                 }
+                val opening =
+                    state.pendingMediaBySequence.values
+                        .firstOrNull { state.requestPlayerTimeMs <= 0L && opensTrack(it.header) }
+                        ?.header
+                        ?.sequenceNumber
                 val firstSequence =
                     when {
                         initialSeekSequence != null -> initialSeekSequence
 
                         state.pendingMediaBySequence.containsKey(0) &&
                             (state.requestPlayerTimeMs <= 0L || establishFromMinimum) -> 0
+
+                        opening != null -> opening
 
                         establishFromMinimum -> state.pendingMediaBySequence.keys.minOrNull()
 
@@ -842,16 +921,14 @@ private class SabrMediaStream(
             if (!initSegmentEmitted || firstSequenceNumber != null || state.requestPlayerTimeMs > 0L) return false
             val sequence = state.pendingMediaBySequence.keys.minOrNull() ?: return false
             val segment = state.pendingMediaBySequence.getValue(sequence)
-            return segment.header.startMs <= START_TIME_TOLERANCE_MS && segment.checkedEndTimeMs() > 0L
+            return segment.header.startMs <= START_TIME_TOLERANCE_MS && segment.header.checkedEndTimeMs() > 0L
         }
 
         private fun initialSeekSequence(state: ResponseState): Int? {
             if (firstSequenceNumber != null || state.requestPlayerTimeMs <= 0L) return null
             return state.pendingMediaBySequence.values
-                .firstOrNull { pending ->
-                    pending.header.startMs - state.requestPlayerTimeMs <= START_TIME_TOLERANCE_MS &&
-                        state.requestPlayerTimeMs < pending.checkedEndTimeMs()
-                }?.header
+                .firstOrNull { pending -> isNextSegment(pending.header, state) }
+                ?.header
                 ?.sequenceNumber
         }
 
@@ -1173,19 +1250,23 @@ private class SabrMediaStream(
         }
     }
 
-    private fun SabrSegment.toChunk() =
-        SabrChunk(
-            data = data,
-            startRange = header.startRange,
-            isInitialization = header.isInitSegment,
-            sequenceNumber = header.sequenceNumber.takeUnless { header.isInitSegment },
-            startMs = header.startMs.takeUnless { header.isInitSegment },
-            durationMs = header.durationMs.takeUnless { header.isInitSegment },
-        )
+    private fun SabrSegment.withoutFirst(bytes: Int): SabrSegment =
+        if (bytes == 0) this else SabrSegment(header, data.copyOfRange(bytes, data.size))
 
-    private fun SabrSegment.checkedEndTimeMs(): Long {
-        val startMs = header.startMs
-        val durationMs = header.durationMs
+    private fun SabrSegment.toChunk(
+        offset: Int = 0,
+        isSegmentEnd: Boolean = true,
+    ) = SabrChunk(
+        data = data,
+        startRange = header.startRange + offset,
+        isInitialization = header.isInitSegment,
+        sequenceNumber = header.sequenceNumber.takeUnless { header.isInitSegment },
+        startMs = header.startMs.takeUnless { header.isInitSegment },
+        durationMs = header.durationMs.takeUnless { header.isInitSegment },
+        isSegmentEnd = isSegmentEnd,
+    )
+
+    private fun SabrMediaHeader.checkedEndTimeMs(): Long {
         if (startMs < 0L || durationMs < 0L || startMs > Long.MAX_VALUE - durationMs) {
             throw SabrProtocolException("SABR segment has an invalid time range")
         }
@@ -1220,7 +1301,7 @@ private class SabrMediaStream(
 
         const val TRACK_END_DRAIN_MS = 100L
 
-        // shortcut: bound startup reordering to 250 ms; use a protocol ordering watermark if SABR exposes one.
+        // Bounds startup reordering for an opening segment that does not start right after initialization.
         const val OPENING_REORDER_WAIT_MS = 250L
         const val MIN_DURATION_TOLERANCE_MS = 2_000L
         const val STARVATION_TOLERANCE_MS = 2_000L

@@ -1004,6 +1004,155 @@ class SabrAudioStreamTest {
         }
 
     @Test
+    fun openingThatFollowsInitializationIsDeliveredBeforeLaterParts() =
+        runBlocking {
+            val chunks = mutableListOf<SabrChunk>()
+            val client =
+                steppedClient(
+                    steppedBody({
+                        initializationResponsePrefix(2) + segmentStart(2, sequenceNumber = 1, startRange = 4, contentLength = 3) +
+                            media(2, 5, 6, 7) + mediaEnd(2) + umpPart(UmpPartType.RELOAD_PLAYER_RESPONSE, byteArrayOf())
+                    }),
+                )
+            assertFailsWith<SabrProtocolException> { client.use { SabrAudioStream(it, bootstrap()).chunks().collect(chunks::add) } }
+            assertEquals(listOf(null, 1), chunks.map(SabrChunk::sequenceNumber))
+            assertTrue(chunks.all(SabrChunk::isSegmentEnd))
+        }
+
+    @Test
+    fun partialSegmentsArriveWhileTheSegmentDownloads() =
+        runBlocking {
+            for (partialSegments in listOf(true, false)) {
+                val chunks = mutableListOf<SabrChunk>()
+
+                suspend fun expectDelivered(count: Int) = chunks.awaitSize(if (partialSegments) count else 1)
+                val client =
+                    steppedClient(
+                        steppedBody(
+                            {
+                                initializationResponsePrefix(2, durationMs = 2_000) +
+                                    segmentStart(2, sequenceNumber = 1, startRange = 4, contentLength = 3) + media(2, 5)
+                            },
+                            {
+                                expectDelivered(2)
+                                // Segment 2 has to wait although its bytes arrive first.
+                                segmentStart(3, sequenceNumber = 2, startRange = 7, contentLength = 2, startMs = 1_000) + media(3, 8)
+                            },
+                            {
+                                expectDelivered(2)
+                                media(2, 6)
+                            },
+                            {
+                                expectDelivered(3)
+                                // Holding the last byte back until the end marker keeps the final piece from being empty.
+                                media(2, 7)
+                            },
+                            {
+                                expectDelivered(3)
+                                mediaEnd(2)
+                            },
+                            { media(3, 9) + mediaEnd(3) },
+                        ),
+                    )
+                client.use {
+                    SabrAudioStream(it, bootstrap().copy(durationMs = 2_000, contentLengthBytes = 9))
+                        .chunks(partialSegments)
+                        .collect(chunks::add)
+                }
+                val media = chunks.drop(1)
+                if (partialSegments) {
+                    assertEquals(
+                        listOf(
+                            Triple(1, listOf<Byte>(5), false),
+                            Triple(1, listOf<Byte>(6), false),
+                            Triple(1, listOf<Byte>(7), true),
+                            Triple(2, listOf<Byte>(8), false),
+                            Triple(2, listOf<Byte>(9), true),
+                        ),
+                        media.pieces(),
+                    )
+                    assertEquals(listOf(4L, 5L, 6L, 7L, 8L), media.map(SabrChunk::startRange))
+                    assertEquals(listOf(0L, 0L, 0L, 1_000L, 1_000L), media.map(SabrChunk::startMs))
+                } else {
+                    assertEquals(listOf(Triple(1, listOf<Byte>(5, 6, 7), true), Triple(2, listOf<Byte>(8, 9), true)), media.pieces())
+                }
+            }
+        }
+
+    @Test
+    fun retryContinuesAPartialSegmentWithoutRepeatingBytes() =
+        runBlocking {
+            for ((resentLength, resentData) in listOf(3 to byteArrayOf(5, 6, 7), 4 to byteArrayOf(5, 6, 7, 8))) {
+                val chunks = mutableListOf<SabrChunk>()
+                val client =
+                    steppedClient(
+                        steppedBody(
+                            {
+                                initializationResponsePrefix(1) +
+                                    segmentStart(2, sequenceNumber = 1, startRange = 4, contentLength = 3) + media(2, 5, 6)
+                            },
+                            {
+                                chunks.awaitSize(2)
+                                throw IOException("dropped inside the segment")
+                            },
+                        ),
+                        steppedBody(
+                            {
+                                segmentStart(9, sequenceNumber = 1, startRange = 4, contentLength = resentLength) +
+                                    media(9, resentData.first())
+                            },
+                            { media(9, *resentData.drop(1).toByteArray()) + mediaEnd(9) },
+                        ),
+                    )
+                val outcome =
+                    client.use {
+                        runCatching {
+                            SabrAudioStream(it, bootstrap(), requestRetryDelay = {}).chunks(partialSegments = true).collect(chunks::add)
+                        }
+                    }
+                val delivered = listOf(Triple(1, listOf<Byte>(5, 6), false))
+                if (resentLength == 3) {
+                    outcome.getOrThrow()
+                    assertEquals(delivered + Triple(1, listOf<Byte>(7), true), chunks.drop(1).pieces())
+                } else {
+                    assertEquals("SABR replaced segment 1 after part of it was delivered", outcome.exceptionOrNull()?.message)
+                    assertEquals(delivered, chunks.drop(1).pieces())
+                }
+            }
+        }
+
+    @Test
+    fun partialSegmentsStartWithTheOneThatCoversTheSeek() =
+        runBlocking {
+            val chunks = mutableListOf<SabrChunk>()
+            val client =
+                steppedClient(
+                    steppedBody(
+                        {
+                            initializationResponsePrefix(3, durationMs = 3_000) +
+                                segmentStart(2, sequenceNumber = 2, startRange = 7, contentLength = 2, startMs = 1_000) + media(2, 1)
+                        },
+                        {
+                            chunks.awaitSize(1)
+                            media(2, 2) + mediaEnd(2) +
+                                segmentStart(3, sequenceNumber = 3, startRange = 9, contentLength = 2, startMs = 2_000) + media(3, 3)
+                        },
+                        {
+                            chunks.awaitSize(2)
+                            media(3, 4) + mediaEnd(3)
+                        },
+                    ),
+                )
+            client.use {
+                SabrAudioStream(it, bootstrap().copy(durationMs = 3_000), initialPlayerTimeMs = 2_500)
+                    .chunks(partialSegments = true)
+                    .collect(chunks::add)
+            }
+            // Segment 2 ends before the seek, so none of its bytes may appear.
+            assertEquals(listOf(Triple(3, listOf<Byte>(3), false), Triple(3, listOf<Byte>(4), true)), chunks.drop(1).pieces())
+        }
+
+    @Test
     fun openingUsesTheLowestBufferedSequenceWithoutDroppingIt() =
         runBlocking {
             for (initFirst in listOf(false, true)) {
@@ -3107,6 +3256,63 @@ class SabrAudioStreamTest {
             umpPart(UmpPartType.MEDIA, byteArrayOf(headerId.toByte()) + data) +
             umpPart(UmpPartType.MEDIA_END, byteArrayOf(headerId.toByte()))
 
+    /** The parts of a media segment, so a test can end a network read inside it. */
+    private fun segmentStart(
+        headerId: Int,
+        sequenceNumber: Int,
+        startRange: Long,
+        contentLength: Int,
+        startMs: Long = 0,
+    ): ByteArray =
+        umpPart(
+            UmpPartType.MEDIA_HEADER,
+            mediaHeader(
+                headerId = headerId,
+                isInit = false,
+                sequenceNumber = sequenceNumber,
+                contentLength = contentLength,
+                startMs = startMs,
+                startRange = startRange,
+            ),
+        )
+
+    private fun media(
+        headerId: Int,
+        vararg data: Byte,
+    ): ByteArray = umpPart(UmpPartType.MEDIA, byteArrayOf(headerId.toByte()) + data)
+
+    private fun mediaEnd(headerId: Int): ByteArray = umpPart(UmpPartType.MEDIA_END, byteArrayOf(headerId.toByte()))
+
+    /** The client reads ahead of the stream, so a step waits for the chunks it expects before it supplies more. */
+    private suspend fun List<SabrChunk>.awaitSize(expected: Int) {
+        withTimeout(2_000) { while (size < expected) delay(1) }
+        assertEquals(expected, size)
+    }
+
+    /** Answers every read with one of [reads]. A step runs when the client asks for more, and can wait or throw first. */
+    private fun steppedBody(vararg reads: suspend () -> ByteArray): ByteReadChannel {
+        val channel = ByteChannel(autoFlush = true)
+        val remaining = ArrayDeque(reads.toList())
+        return object : ByteReadChannel by channel {
+            override suspend fun awaitContent(min: Int): Boolean {
+                remaining.removeFirstOrNull()?.let { channel.writeFully(it()) } ?: channel.close()
+                return channel.awaitContent(min)
+            }
+        }
+    }
+
+    private fun steppedClient(vararg responses: ByteReadChannel): HttpClient {
+        val remaining = ArrayDeque(responses.toList())
+        return HttpClient(
+            MockEngine {
+                respond(remaining.removeFirst(), headers = headersOf(HttpHeaders.ContentType, "application/vnd.yt-ump"))
+            },
+        )
+    }
+
+    private fun List<SabrChunk>.pieces(): List<Triple<Int?, List<Byte>, Boolean>> =
+        map { Triple(it.sequenceNumber, it.data.toList(), it.isSegmentEnd) }
+
     private fun seekResponse(
         sequenceNumber: Int,
         startMs: Long,
@@ -3179,6 +3385,7 @@ class SabrAudioStreamTest {
         itag: Int = 140,
         lastModified: Long = 100,
         durationMs: Long = 1_000,
+        startRange: Long = 0,
     ): ByteArray =
         ProtoWriter()
             .apply {
@@ -3186,6 +3393,7 @@ class SabrAudioStreamTest {
                 int32(3, itag)
                 int64(4, lastModified)
                 string(5, "x")
+                if (startRange != 0L) int64(6, startRange)
                 if (isInit) bool(8, true)
                 int32(9, sequenceNumber)
                 if (!isInit) {

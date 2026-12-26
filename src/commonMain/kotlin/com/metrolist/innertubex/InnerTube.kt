@@ -27,6 +27,7 @@ import com.metrolist.innertubex.models.body.ResolveUrlBody
 import com.metrolist.innertubex.models.body.SearchBody
 import com.metrolist.innertubex.models.body.SubscribeBody
 import com.metrolist.innertubex.models.response.ImageUploadResponse
+import com.metrolist.innertubex.utils.ConnectionRepeats
 import com.metrolist.innertubex.utils.canCloseConnections
 import com.metrolist.innertubex.utils.encodeQueryComponent
 import com.metrolist.innertubex.utils.parseCookieString
@@ -313,6 +314,11 @@ class InnerTube(
 
     @Volatile
     private var playerFieldMaskEnabled = true
+
+    internal val connectionRepeats = ConnectionRepeats()
+
+    @Volatile
+    private var rejectedFieldMask: String? = null
     private var visitorDataFailure: Pair<SessionSnapshot, TimeSource.Monotonic.ValueTimeMark>? = null
     private val sessionBoundRequests = AtomicReference<List<SessionBoundRequest>>(emptyList())
 
@@ -912,6 +918,9 @@ class InnerTube(
         client: YouTubeClient,
         account: Boolean = false,
         retry: Boolean = true,
+        /** Limits the answer to these fields. YouTube refuses unknown ones, and then the whole answer is fetched instead. */
+        fieldMask: String? = null,
+        closeConnection: Boolean = false,
         body: JsonObjectBuilder.() -> Unit,
     ): HttpResponse {
         val requestSession = sessionSnapshot()
@@ -923,14 +932,28 @@ class InnerTube(
                 put("context", CONTEXT_JSON.encodeToJsonElement(context))
                 body()
             }
-        return executeRequest(
-            operation = endpoint,
-            requestSession = requestSession.takeIf { account },
-            retryTransientFailures = retry,
-        ) {
-            postClient(client, requestSession, account).postBounded(endpoint, keepErrorBody = false) {
-                ytClient(client, requestSession, setLogin = account, includeAccountCookies = account)
-                setBody(payload)
+
+        suspend fun request(mask: String?) =
+            executeRequest(
+                operation = endpoint,
+                requestSession = requestSession.takeIf { account },
+                retryTransientFailures = retry,
+            ) {
+                postClient(client, requestSession, account).postBounded(endpoint, keepErrorBody = false) {
+                    ytClient(client, requestSession, setLogin = account, includeAccountCookies = account)
+                    mask?.let { header(FIELD_MASK_HEADER, it) }
+                    if (closeConnection && canCloseConnections) header(HttpHeaders.Connection, "close")
+                    setBody(payload)
+                }
+            }
+        val mask = fieldMask?.takeUnless { it == rejectedFieldMask } ?: return request(null)
+        return try {
+            request(mask)
+        } catch (error: InnerTubeHttpException) {
+            if (error.status != HttpStatusCode.BadRequest) throw error
+            request(null).also {
+                rejectedFieldMask = mask
+                logger.w(TAG, "$endpoint field mask rejected, disabled for this instance")
             }
         }
     }

@@ -157,7 +157,7 @@ class ExtractionRound5Test {
 
     private companion object {
         /** The refused visionOS request is repeated once on a new connection. */
-        val VISIONOS_REFUSED_THEN_REMIX = List(if (canCloseConnections) 2 else 1) { "VISIONOS" } + "WEB_REMIX"
+        val VISIONOS_REFUSED_THEN_REMIX = List(if (canCloseConnections) 3 else 1) { "VISIONOS" } + "WEB_REMIX"
         val CONFIG = PlayerConfig("https://www.youtube.com/s/player/test/base.js", 123, "synthetic-visitor", null)
         const val RESPONSE = """
             {"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"video","lengthSeconds":"10"},

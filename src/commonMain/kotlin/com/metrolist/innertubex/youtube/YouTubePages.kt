@@ -252,16 +252,39 @@ public class YouTubePages(
 
     /** What YouTube warns about before it plays the video, or null when it plays without a warning. */
     public suspend fun contentWarning(videoId: String): String? =
-        innerTube.postEndpoint("player", YouTubeClient.IOS) { put("videoId", videoId) }.parse(PlayerParser::contentWarning)
+        playerDetails(videoId, warningAccepted = false, PlayerParser::contentWarning)
 
-    /** Captions and scrub previews. The iOS client still gets addresses that work without a PO token. */
-    public suspend fun playerExtras(videoId: String): PlayerExtras =
-        innerTube
-            .postEndpoint("player", YouTubeClient.IOS) {
-                put("videoId", videoId)
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-            }.parse(PlayerParser::extras)
+    /**
+     * Captions, scrub previews and the [contentWarning], usually from one request. The iOS client still gets addresses
+     * that work without a PO token.
+     */
+    public suspend fun playerExtras(videoId: String): PlayerExtras {
+        val extras = playerDetails(videoId, warningAccepted = false, PlayerParser::extras)
+        // Captions stay out of the answer until the warning is accepted.
+        val warning = extras.contentWarning ?: return extras
+        return playerDetails(videoId, warningAccepted = true, PlayerParser::extras).copy(contentWarning = warning)
+    }
+
+    private suspend fun <T> playerDetails(
+        videoId: String,
+        warningAccepted: Boolean,
+        transform: (JsonObject) -> T,
+    ): T {
+        suspend fun request(): JsonObject =
+            innerTube
+                .postEndpoint("player", YouTubeClient.IOS, fieldMask = PlayerParser.FIELD_MASK, closeConnection = true) {
+                    put("videoId", videoId)
+                    if (warningAccepted) {
+                        put("contentCheckOk", true)
+                        put("racyCheckOk", true)
+                    }
+                }.parse { it }
+        var answer = request()
+        // A refused connection looks like a video without captions or a warning.
+        var repeats = innerTube.connectionRepeats.limit
+        while (repeats-- > 0 && PlayerParser.isConnectionRefusal(answer)) answer = request()
+        return withContext(Dispatchers.Default) { transform(answer) }
+    }
 
     public suspend fun captions(track: CaptionTrack): List<CaptionCue> {
         val url =

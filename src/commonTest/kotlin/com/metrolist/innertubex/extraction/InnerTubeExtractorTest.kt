@@ -1545,8 +1545,8 @@ class InnerTubeExtractorTest {
         runBlocking {
             val configModes = mutableListOf<Boolean>()
             var playerRequests = 0
-            // Two clients, each repeated on a new connection where the platform can ask for one.
-            val refusals = if (canCloseConnections) 4 else 2
+            // Two clients, each repeated on two new connections where the platform can ask for one.
+            val refusals = if (canCloseConnections) 6 else 2
             val client =
                 HttpClient(
                     MockEngine {
