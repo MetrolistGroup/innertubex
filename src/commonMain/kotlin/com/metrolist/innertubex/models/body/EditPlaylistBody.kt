@@ -1,6 +1,7 @@
 package com.metrolist.innertubex.models.body
 
 import com.metrolist.innertubex.models.Context
+import com.metrolist.innertubex.models.PlaylistPrivacy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -56,6 +57,29 @@ internal object Action {
         buildJsonObject {
             put("action", "ACTION_SET_PLAYLIST_DESCRIPTION")
             put("playlistDescription", playlistDescription)
+        }
+
+    fun setPlaylistPrivacyAction(privacy: PlaylistPrivacy): JsonObject =
+        buildJsonObject {
+            put("action", "ACTION_SET_PLAYLIST_PRIVACY")
+            put("playlistPrivacy", privacy.name)
+        }
+
+    fun createCollaborationInviteAction(): JsonObject =
+        buildJsonObject {
+            put("action", "ACTION_CREATE_COLLABORATION_INVITE_LINK")
+        }
+
+    fun stopCollaborationAction(): JsonObject =
+        buildJsonObject {
+            put("action", "ACTION_SET_CLOSED_TO_CONTRIBUTIONS")
+            put("closedToContributions", true)
+        }
+
+    fun joinCollaborationAction(token: String): JsonObject =
+        buildJsonObject {
+            put("action", "ACTION_JOIN_COLLABORATION")
+            put("joinCollaborationToken", token)
         }
 
     fun setCustomThumbnailAction(encryptedBlobId: String): JsonObject =

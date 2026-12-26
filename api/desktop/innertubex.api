@@ -28,6 +28,7 @@ public final class com/metrolist/innertubex/InnerTube {
 	public final fun createCommentReply (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun createIsolatedSession (Z)Lcom/metrolist/innertubex/InnerTube;
 	public final fun createPlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun createPlaylistCollaborationInvite (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deletePlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lcom/metrolist/innertubex/InnerTube$SessionSnapshot;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deletePlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun deletePrivatelyOwnedEntity (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -52,6 +53,7 @@ public final class com/metrolist/innertubex/InnerTube {
 	public final fun getVisitorData ()Ljava/lang/String;
 	public final fun hasSapCookieAuth ()Z
 	public final fun hasSapCookieAuth (Lcom/metrolist/innertubex/InnerTube$SessionSnapshot;)Z
+	public final fun joinPlaylistCollaboration (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun likePlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun likeVideo (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lcom/metrolist/innertubex/InnerTube$SessionSnapshot;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun likeVideo (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -85,10 +87,12 @@ public final class com/metrolist/innertubex/InnerTube {
 	public final fun setDataSyncId (Ljava/lang/String;)V
 	public final fun setLocale (Lcom/metrolist/innertubex/models/YouTubeLocale;)V
 	public final fun setPlaylistDescription (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun setPlaylistPrivacy (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lcom/metrolist/innertubex/models/PlaylistPrivacy;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setPlaylistThumbnail (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;[BLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun setRegionOverrideActive (Z)V
 	public final fun setUseLoginForBrowse (Z)V
 	public final fun setVisitorData (Ljava/lang/String;)V
+	public final fun stopPlaylistCollaboration (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun subscribeChannel (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static synthetic fun subscribeChannel$default (Lcom/metrolist/innertubex/InnerTube;Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Ljava/lang/String;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
 	public final fun unlikePlaylist (Lcom/metrolist/innertubex/models/YouTubeClient;Ljava/lang/String;Lcom/metrolist/innertubex/InnerTube$SessionSnapshot;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
@@ -1625,6 +1629,15 @@ public final synthetic class com/metrolist/innertubex/models/NavigationEndpoint$
 
 public final class com/metrolist/innertubex/models/NavigationEndpoint$Companion {
 	public final fun serializer ()Lkotlinx/serialization/KSerializer;
+}
+
+public final class com/metrolist/innertubex/models/PlaylistPrivacy : java/lang/Enum {
+	public static final field PRIVATE Lcom/metrolist/innertubex/models/PlaylistPrivacy;
+	public static final field PUBLIC Lcom/metrolist/innertubex/models/PlaylistPrivacy;
+	public static final field UNLISTED Lcom/metrolist/innertubex/models/PlaylistPrivacy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/metrolist/innertubex/models/PlaylistPrivacy;
+	public static fun values ()[Lcom/metrolist/innertubex/models/PlaylistPrivacy;
 }
 
 public final class com/metrolist/innertubex/models/PoTokenBinding : java/lang/Enum {

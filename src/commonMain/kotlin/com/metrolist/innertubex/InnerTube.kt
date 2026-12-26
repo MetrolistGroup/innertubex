@@ -2,6 +2,7 @@ package com.metrolist.innertubex
 
 import com.metrolist.innertubex.cipher.createNoRedirectClient
 import com.metrolist.innertubex.models.Context
+import com.metrolist.innertubex.models.PlaylistPrivacy
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.YouTubeLocale
 import com.metrolist.innertubex.models.body.AccountMenuBody
@@ -2237,6 +2238,78 @@ class InnerTube(
                     client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
                     playlistId.removePrefix("VL"),
                     listOf(Action.setPlaylistDescriptionAction(description)),
+                ),
+            )
+        }
+    }
+
+    suspend fun setPlaylistPrivacy(
+        client: YouTubeClient,
+        playlistId: String,
+        privacy: PlaylistPrivacy,
+    ) = executeMutation("setPlaylistPrivacy") { requestSession ->
+        postClient(client, requestSession).postBounded("browse/edit_playlist") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                EditPlaylistBody(
+                    client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    playlistId.removePrefix("VL"),
+                    listOf(Action.setPlaylistPrivacyAction(privacy)),
+                ),
+            )
+        }
+    }
+
+    /**
+     * Turns collaboration on and returns a new link in `collaborationInviteLink`. YouTube answers 400 for a private
+     * playlist, and for a few seconds after a playlist is created or stops being private.
+     */
+    suspend fun createPlaylistCollaborationInvite(
+        client: YouTubeClient,
+        playlistId: String,
+    ) = executeMutation("createPlaylistCollaborationInvite") { requestSession ->
+        postClient(client, requestSession).postBounded("browse/edit_playlist") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                EditPlaylistBody(
+                    client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    playlistId.removePrefix("VL"),
+                    listOf(Action.createCollaborationInviteAction()),
+                ),
+            )
+        }
+    }
+
+    /** Turns collaboration off, which also removes the collaborators. */
+    suspend fun stopPlaylistCollaboration(
+        client: YouTubeClient,
+        playlistId: String,
+    ) = executeMutation("stopPlaylistCollaboration") { requestSession ->
+        postClient(client, requestSession).postBounded("browse/edit_playlist") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                EditPlaylistBody(
+                    client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    playlistId.removePrefix("VL"),
+                    listOf(Action.stopCollaborationAction()),
+                ),
+            )
+        }
+    }
+
+    /** Joins as a collaborator. [token] is the `jct` parameter of an invite link. */
+    suspend fun joinPlaylistCollaboration(
+        client: YouTubeClient,
+        playlistId: String,
+        token: String,
+    ) = executeMutation("joinPlaylistCollaboration") { requestSession ->
+        postClient(client, requestSession).postBounded("browse/edit_playlist") {
+            ytClient(client, requestSession, setLogin = true)
+            setBody(
+                EditPlaylistBody(
+                    client.toContext(requestSession.locale, requestSession.visitorData, requestSession.dataSyncId),
+                    playlistId.removePrefix("VL"),
+                    listOf(Action.joinCollaborationAction(token)),
                 ),
             )
         }
