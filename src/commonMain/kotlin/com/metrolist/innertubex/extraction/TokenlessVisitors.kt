@@ -21,7 +21,12 @@ internal class TokenlessVisitors(
     private val fetch: suspend () -> String?,
 ) {
     private val replacement = AtomicReference<String?>(null)
-    private val checked = AtomicReference<String?>(null)
+    private val checked = AtomicReference<Checked?>(null)
+
+    private class Checked(
+        val visitor: String,
+        val until: TimeMark?,
+    )
 
     // Guarded by mutex.
     private val mutex = Mutex()
@@ -29,9 +34,21 @@ internal class TokenlessVisitors(
 
     fun visitorFor(sessionVisitor: String): String = replacement.load() ?: sessionVisitor
 
-    fun isChecked(visitor: String): Boolean = checked.load() == visitor
+    fun needsCheck(visitor: String): Boolean = checked.load()?.let { it.visitor != visitor || it.until?.hasPassedNow() == true } ?: true
 
-    fun markChecked(visitor: String) = checked.store(visitor)
+    /** Without [forGood] the check gave no answer, so it runs again after a while instead of delaying every song. */
+    fun markChecked(
+        visitor: String,
+        forGood: Boolean,
+    ) {
+        val result = Checked(visitor, if (forGood) null else timeSource.markNow() + RETRY_DELAY)
+        while (true) {
+            val known = checked.load()
+            // A check that ran alongside may already have had a definite answer.
+            if (!forGood && known?.visitor == visitor && known.until == null) return
+            if (checked.compareAndSet(known, result)) return
+        }
+    }
 
     /**
      * Runs [attempt] with visitors other than [refused] and keeps the first one that gets a result. When YouTube

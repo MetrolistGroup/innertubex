@@ -13,6 +13,7 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CompletableDeferred
@@ -20,9 +21,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -53,6 +57,20 @@ class TokenlessVisitorsTest {
             time += 6.minutes
             assertEquals("played", visitors.replace("session") { "played" })
         }
+
+    @Test
+    fun unansweredCheckDoesNotReplaceADefiniteOne() {
+        val time = TestTimeSource()
+        val visitors = TokenlessVisitors(time) { null }
+        visitors.markChecked("session", forGood = true)
+        visitors.markChecked("session", forGood = false)
+        time += 6.minutes
+        assertFalse(visitors.needsCheck("session"))
+        visitors.markChecked("other", forGood = false)
+        assertFalse(visitors.needsCheck("other"))
+        time += 6.minutes
+        assertTrue(visitors.needsCheck("other"))
+    }
 
     @Test
     fun concurrentRefusalsShareOneReplacement() =
@@ -147,11 +165,84 @@ class TokenlessVisitorsTest {
         }
 
     @Test
+    fun unansweredMediaCheckWaitsBeforeItRunsAgain() =
+        runBlocking {
+            val time = TestTimeSource()
+            val visitors = TokenlessVisitors(time) { null }
+            assertTrue(visitors.needsCheck("session"))
+            visitors.markChecked("session", forGood = false)
+            assertFalse(visitors.needsCheck("session"))
+            assertTrue(visitors.needsCheck("other"))
+            time += 6.minutes
+            assertTrue(visitors.needsCheck("session"))
+            visitors.markChecked("session", forGood = true)
+            time += 60.minutes
+            assertFalse(visitors.needsCheck("session"))
+        }
+
+    @Test
+    fun prewarmReplacesARefusedVisitorBeforeTheFirstVideo() =
+        withYouTube(
+            { json(sabr(it.visitor, it.videoId)) },
+            mediaStatus = { if ("fresh-1" in it) HttpStatusCode.Forbidden else HttpStatusCode.PartialContent },
+            sessionVisitor = null,
+        ) {
+            val hints = ContentHints(sabrFirst = true)
+            extractor.prewarm(hints)
+            assertEquals(listOf("fresh-1", "fresh-2"), players.map { it.visitor })
+            assertEquals(0, watchPages)
+            assertEquals(0, playerScripts)
+            val (checks, visitors) = mediaRequests to visitorRequests
+            assertEquals("VISIONOS_SABR__nopo", play(hints).profileId)
+            assertEquals("fresh-2", players.last().visitor)
+            assertEquals(3, players.size)
+            assertEquals(checks to visitors, mediaRequests to visitorRequests)
+        }
+
+    @Test
+    fun prewarmFailureIsSilent() =
+        withYouTube({ respond("{}", HttpStatusCode.InternalServerError) }) {
+            extractor.prewarm(ContentHints(wantVideo = true, sabrFirst = true))
+            assertEquals(0, watchPages)
+        }
+
+    @Test
+    fun missingVideoDoesNotLoadThePlayerScript() =
+        withYouTube({ json(MISSING) }, watchVisitor = "session") {
+            assertFailsWith<StreamResolveException> { play() }
+            assertEquals(1, watchPages)
+            assertEquals(0, playerScripts)
+        }
+
+    @Test
+    fun refusedVideoPreparesThePlayerScriptForTheNextClient() =
+        withYouTube({ json(UNPLAYABLE) }, watchVisitor = "session") {
+            assertFailsWith<StreamResolveException> { play() }
+            assertTrue(playerScripts > 0)
+        }
+
+    @Test
     fun refusedConnectionIsRepeatedWithTheSameVisitor() =
         withYouTube({ json(if (it.number == 1 && canCloseConnections) BOT_CHECK else DIRECT) }) {
             assertEquals("VISIONOS_0_1__nopo", play().profileId)
             assertEquals(List(if (canCloseConnections) 2 else 1) { "session" }, players.map { it.visitor })
             assertEquals(0, visitorRequests)
+        }
+
+    @Test
+    fun coldStartSurvivesTwoRefusedConnections() =
+        withYouTube({ json(if (it.number < 3 && canCloseConnections) BOT_CHECK else DIRECT) }) {
+            assertEquals("VISIONOS_0_1__nopo", play().profileId)
+            assertEquals(0, watchPages)
+            assertEquals(List(if (canCloseConnections) 3 else 1) { "session" }, players.map { it.visitor })
+        }
+
+    @Test
+    fun oneRepeatIsEnoughOnceAConnectionWasAccepted() =
+        withYouTube({ json(if (it.number == 1) DIRECT else UNPLAYABLE) }) {
+            play()
+            assertFailsWith<StreamResolveException> { play(ContentHints(playbackClientOverrideId = "VISIONOS_0_1")) }
+            assertEquals(if (canCloseConnections) 3 else 2, players.size)
         }
 
     @Test
@@ -162,10 +253,10 @@ class TokenlessVisitorsTest {
         }
 
     @Test
-    fun unavailableVideoIsRepeatedOnceAndNeverReplacesTheVisitor() =
+    fun unavailableVideoIsRepeatedAndNeverReplacesTheVisitor() =
         withYouTube({ json(UNPLAYABLE) }) {
             assertFailsWith<StreamResolveException> { play(ContentHints(playbackClientOverrideId = "VISIONOS_0_1")) }
-            assertEquals(if (canCloseConnections) 2 else 1, players.size)
+            assertEquals(if (canCloseConnections) 3 else 1, players.size)
             assertEquals(0, visitorRequests)
         }
 
@@ -241,6 +332,7 @@ class TokenlessVisitorsTest {
         val number: Int,
         val visitor: String?,
         val connection: String?,
+        val videoId: String,
     )
 
     private class YouTube(
@@ -254,6 +346,7 @@ class TokenlessVisitorsTest {
         var visitorRequests = 0
         var mediaRequests = 0
         var watchPages = 0
+        var playerScripts = 0
         val client =
             HttpClient(
                 MockEngine { request ->
@@ -264,7 +357,13 @@ class TokenlessVisitorsTest {
                         }
 
                         request.url.encodedPath.endsWith("/player") -> {
-                            players += PlayerRequest(players.size + 1, request.visitor(), request.headers[HttpHeaders.Connection])
+                            players +=
+                                PlayerRequest(
+                                    players.size + 1,
+                                    request.visitor(),
+                                    request.headers[HttpHeaders.Connection],
+                                    request.videoId(),
+                                )
                             player(players.last())
                         }
 
@@ -279,7 +378,7 @@ class TokenlessVisitorsTest {
                 },
             ) { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } }
         val tube = InnerTube(client, retryDelay = {}).also { it.visitorData = sessionVisitor }
-        private val extractor =
+        val extractor =
             InnerTubeExtractor(
                 object : YtConfigParser {
                     override suspend fun fetchConfig(
@@ -296,11 +395,22 @@ class TokenlessVisitorsTest {
                     }
                 },
                 PlayerClientDirector(tube, ContentAwareFallbackStrategy(), UnavailableTokenProvider),
-                NoCipher,
+                object : ExtractionCipherService by NoCipher {
+                    override suspend fun preloadPlayerCode(playerUrl: String) {
+                        playerScripts++
+                    }
+                },
                 tube,
             )
 
         suspend fun play(hints: ContentHints = ContentHints()): ExtractedStream = assertNotNull(extractor.extract("video", hints))
+
+        private fun HttpRequestData.videoId() =
+            Json
+                .parseToJsonElement((body as TextContent).text)
+                .jsonObject
+                .getValue("videoId")
+                .jsonPrimitive.content
 
         private fun HttpRequestData.visitor() = headers["X-Goog-Visitor-Id"]
     }
@@ -338,13 +448,17 @@ class TokenlessVisitorsTest {
         fun serviceWorker(visitor: String) = ")]}'\n[[0,0,[[[${"0,".repeat(13)}\"$visitor\"]]]]]"
 
         const val UNPLAYABLE = """{"playabilityStatus":{"status":"UNPLAYABLE"}}"""
+        const val MISSING = """{"playabilityStatus":{"status":"ERROR"}}"""
         const val BOT_CHECK = """{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"""
         const val AGE_GATE = """{"playabilityStatus":{"status":"AGE_VERIFICATION_REQUIRED"}}"""
         const val DIRECT =
             """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"itag":140,"url":"https://r1.googlevideo.com/videoplayback?id=synthetic","mimeType":"audio/mp4","bitrate":128000,"contentLength":"3000000"}]}}"""
 
-        fun sabr(visitor: String?) =
-            """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"video","lengthSeconds":"180"},"streamingData":{"serverAbrStreamingUrl":"https://r1.googlevideo.com/videoplayback","adaptiveFormats":[{"itag":140,"url":"https://r1.googlevideo.com/videoplayback?id=$visitor","mimeType":"audio/mp4","bitrate":128000,"contentLength":"3000000","lastModified":"1700000000000000"},{"itag":160,"mimeType":"video/mp4","bitrate":100000,"width":256,"height":144,"lastModified":"1700000000000000"}]},"playerConfig":{"mediaCommonConfig":{"mediaUstreamerRequestConfig":{"videoPlaybackUstreamerConfig":"AQID"}}}}"""
+        fun sabr(
+            visitor: String?,
+            videoId: String = "video",
+        ) =
+            """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"$videoId","lengthSeconds":"180"},"streamingData":{"serverAbrStreamingUrl":"https://r1.googlevideo.com/videoplayback","adaptiveFormats":[{"itag":140,"url":"https://r1.googlevideo.com/videoplayback?id=$visitor","mimeType":"audio/mp4","bitrate":128000,"contentLength":"3000000","lastModified":"1700000000000000"},{"itag":160,"mimeType":"video/mp4","bitrate":100000,"width":256,"height":144,"lastModified":"1700000000000000"}]},"playerConfig":{"mediaCommonConfig":{"mediaUstreamerRequestConfig":{"videoPlaybackUstreamerConfig":"AQID"}}}}"""
 
         fun MockRequestHandleScope.json(body: String) = respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
     }

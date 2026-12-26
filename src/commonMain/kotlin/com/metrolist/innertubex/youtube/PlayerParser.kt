@@ -3,11 +3,23 @@ package com.metrolist.innertubex.youtube
 import kotlinx.serialization.json.JsonElement
 
 internal object PlayerParser {
+    /** What [contentWarning] and [extras] read: about 3 kB of an answer that is otherwise 150 kB. Verify additions live. */
+    const val FIELD_MASK =
+        "playabilityStatus," +
+            "captions.playerCaptionsTracklistRenderer.captionTracks(name,languageCode,kind,baseUrl)," +
+            "storyboards.playerStoryboardSpecRenderer.spec," +
+            "videoDetails.lengthSeconds"
+
     fun contentWarning(root: JsonElement): String? {
         val status = root.at("playabilityStatus")
         if (status.string("status") != "CONTENT_CHECK_REQUIRED") return null
         return status.string("reason") ?: status.find("interstitialViewModel").text("description").orEmpty()
     }
+
+    fun isAccepted(root: JsonElement): Boolean = root.string("playabilityStatus", "status") == "OK"
+
+    fun isConnectionRefusal(root: JsonElement): Boolean =
+        root.string("playabilityStatus", "status").let { it == "LOGIN_REQUIRED" || it == "UNPLAYABLE" }
 
     fun extras(root: JsonElement): PlayerExtras {
         val captions =
@@ -20,7 +32,11 @@ internal object PlayerParser {
                 )
             }
         val durationMs = root.string("videoDetails", "lengthSeconds")?.toLongOrNull()?.times(1000) ?: 0
-        return PlayerExtras(captions, storyboard(root.string("storyboards", "playerStoryboardSpecRenderer", "spec"), durationMs))
+        return PlayerExtras(
+            captions = captions,
+            storyboard = storyboard(root.string("storyboards", "playerStoryboardSpecRenderer", "spec"), durationMs),
+            contentWarning = contentWarning(root),
+        )
     }
 
     /** Spec: base URL with $L/$N/$M, then per level `width#height#count#columns#rows#interval#name#signature`. */

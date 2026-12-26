@@ -108,9 +108,13 @@ when (val playable = streams.resolve(videoId, ContentHints(wantVideo = true, sab
 }
 ```
 
+A flow emits whole segments, so nothing arrives until the first one has downloaded. Pass `partialSegments = true` to
+start sooner: segments then arrive in consecutive pieces, and `SabrChunk.isSegmentEnd` marks the last piece of each.
+
 `resolve` throws `StreamResolveException` with a reason when there is no stream. When a stream fails during playback,
 call it again with that stream's `profileId` in `excludedClients`. Keep one `YouTubeStreams` for the life of the app,
-because it caches player scripts and learns which clients work. `prewarm()` moves the first request's setup forward.
+because it caches player scripts and learns which clients work. `prewarm(hints)` prepares the first stream for a few
+kilobytes. `prewarm()` also loads the player script and a PO token.
 
 `WatchReporter` reports playback to the account's history from `playable.stream.playbackTracking`.
 
@@ -138,7 +142,7 @@ val more = results.continuation?.let { youtube.moreSearch(it) }
 val watch = youtube.watch(videoId)          // details, chapters, related videos, comment tokens
 val comments = watch.commentsToken?.let { youtube.comments(it, videoId) }
 val channel = youtube.channel(channelId, ChannelTab.VIDEOS)
-val extras = youtube.playerExtras(videoId)  // captions and scrub previews
+val extras = youtube.playerExtras(videoId)  // captions, scrub previews and the content warning
 val cues = youtube.captions(extras.captions.first())
 ```
 

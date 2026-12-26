@@ -98,6 +98,10 @@ class InnerTubeExtractor internal constructor(
         private const val PLAYER_CONFIG_CACHE_TTL_MS = 3 * 60 * 60 * 1000L
         private const val PREWARM_VIDEO_ID = "dQw4w9WgXcQ"
 
+        // YouTube serves the usual prewarm video even to visitors it refuses everywhere else.
+        private const val VISITOR_CHECK_VIDEO_ID = "kJQP7kiw5Fk"
+        private const val VISITOR_CHECK_TIME_BUDGET_MS = 10_000L
+
         // Media servers refuse WEB_BOTGUARD tokens, so warming that minter speeds up no playback.
         private val PREWARM_TOKEN_KINDS = PoTokenProviderKind.entries.toSet() - PoTokenProviderKind.WEB_BOTGUARD
         private const val WEB_EMBEDDED_PLAYER_ID = "WEB_EMBEDDED_PLAYER"
@@ -458,6 +462,13 @@ class InnerTubeExtractor internal constructor(
                         }
                     }
                 val earlyTokenWarmup = warmToken(initialSession.visitorData)
+                // Most first streams come from a client that needs neither the watch page nor a token.
+                if (clientDirector.usesAutomaticCatalog) {
+                    launch {
+                        visitorFetch.await()
+                        prewarm(ContentHints())
+                    }
+                }
                 val cipherInitialization =
                     async {
                         try {
@@ -539,6 +550,35 @@ class InnerTubeExtractor internal constructor(
             cipherService.prewarmEjs()
         }
         logger.d(TAG, "prewarm completed", details = mapOf("elapsedMs" to (Clock.System.now().toEpochMilliseconds() - startMs).toString()))
+    }
+
+    override suspend fun prewarm(hints: ContentHints) {
+        val diagnostics =
+            ExtractionDiagnostics(
+                maxPlayerRequests = 1,
+                requestBudget = PlayerRequestBudget(1, VISITOR_CHECK_TIME_BUDGET_MS.milliseconds, mayMintTokens = false),
+            )
+        try {
+            diagnostics.requestBudget.withinTime {
+                ensureVisitorData(diagnostics)
+                val visitorData = diagnostics.session.visitorData
+                if (visitorData.isNullOrBlank()) return@withinTime
+                extractWithConfig(
+                    videoId = VISITOR_CHECK_VIDEO_ID,
+                    hints = hints,
+                    excludedClients = emptySet(),
+                    clientPlaybackNonce = generateClientPlaybackNonce(),
+                    playerConfig = PlayerConfig("", null, visitorData, null),
+                    totalStartMs = Clock.System.now().toEpochMilliseconds(),
+                    allowCipherProcessing = false,
+                    diagnostics = diagnostics,
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            logger.d(TAG, "visitor check failed", details = mapOf("exceptionType" to (error::class.simpleName ?: "unknown")))
+        }
     }
 
     override suspend fun extract(
@@ -1172,7 +1212,9 @@ class InnerTubeExtractor internal constructor(
                     diagnostics = diagnostics,
                     tvBearerCredential = tvBearerCredential,
                     prepareCipher = {
-                        if (allowCipherProcessing && playerConfig.playerUrl.isNotBlank() && preparation == null) {
+                        // A video that another client reported as gone rarely gets as far as needing the megabyte-sized script.
+                        val likelyGone = diagnostics.failures.any { it.status == "ERROR" }
+                        if (allowCipherProcessing && playerConfig.playerUrl.isNotBlank() && preparation == null && !likelyGone) {
                             preparation =
                                 launch {
                                     try {

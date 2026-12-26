@@ -324,4 +324,6 @@ public data class Storyboard(
 public data class PlayerExtras(
     val captions: List<CaptionTrack>,
     val storyboard: Storyboard?,
+    /** What YouTube warns about before it plays the video, or null when it plays without a warning. */
+    val contentWarning: String? = null,
 )

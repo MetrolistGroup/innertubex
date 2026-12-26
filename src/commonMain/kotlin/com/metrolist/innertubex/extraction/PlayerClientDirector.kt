@@ -25,7 +25,7 @@ import com.metrolist.innertubex.models.PoTokenBinding
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.innertubex.sabr.hasSabrBootstrapPrerequisites
-import com.metrolist.innertubex.utils.canCloseConnections
+import com.metrolist.innertubex.utils.ConnectionRepeats
 import com.metrolist.innertubex.w
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -927,9 +927,9 @@ internal class PlayerClientDirector(
     }
 
     /**
-     * YouTube refuses these clients on connections that already carried other requests, for any visitor, so each request
-     * closes its connection and a refused one is repeated on a new connection. When that does not help, the visitor
-     * is at fault, see [TokenlessVisitors].
+     * YouTube refuses these clients on some connections, for any visitor, so each request closes its connection and a
+     * refused one is repeated on new ones, see [ConnectionRepeats]. When that does not help, the visitor is at fault,
+     * see [TokenlessVisitors].
      */
     private suspend fun requestWithAcceptedVisitor(
         client: YouTubeClient,
@@ -939,17 +939,24 @@ internal class PlayerClientDirector(
     ): PlayerResponseReceipt? {
         suspend fun answerFor(visitor: String): Result<PlayerResponseReceipt?> {
             val session = requestSession.copy(visitorData = visitor)
-            val answer = runCatchingVisitorRefusal { request(session, false) }
-            if (!canCloseConnections || !answer.isConnectionRefusal() || !requestBudget.mayRepeat(client, visitor)) return answer
-            logger.d(TAG, "player request repeated on a new connection", details = mapOf("client" to client.clientName))
-            requestBudget.allowExtraRequest()
-            return try {
-                runCatchingVisitorRefusal { request(session, true) }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                answer
+            var answer = runCatchingVisitorRefusal { request(session, false) }
+            if (answer.isConnectionRefusal() && requestBudget.mayRepeat(client, visitor)) {
+                var repeats = innerTube.connectionRepeats.limit
+                while (repeats-- > 0 && answer.isConnectionRefusal()) {
+                    logger.d(TAG, "player request repeated on a new connection", details = mapOf("client" to client.clientName))
+                    requestBudget.allowExtraRequest()
+                    answer =
+                        try {
+                            runCatchingVisitorRefusal { request(session, true) }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            return answer
+                        }
+                }
             }
+            if (answer.isAccepted()) innerTube.connectionRepeats.markAccepted()
+            return answer
         }
 
         val visitor = tokenlessVisitors.visitorFor(checkNotNull(requestSession.visitorData))
@@ -982,6 +989,8 @@ internal class PlayerClientDirector(
     private fun Result<PlayerResponseReceipt?>.isConnectionRefusal(): Boolean =
         getOrNull()?.response?.playabilityStatus?.isConnectionRefusal() == true
 
+    private fun Result<PlayerResponseReceipt?>.isAccepted(): Boolean = getOrNull()?.response?.playabilityStatus?.status == "OK"
+
     private fun PlayerResponse.PlayabilityStatus.isConnectionRefusal(): Boolean =
         status == "UNPLAYABLE" || (status == "LOGIN_REQUIRED" && !isConfirmedAgeGate(status, desktopLegacyAgeGateReason))
 
@@ -1003,7 +1012,7 @@ internal class PlayerClientDirector(
     ): String? {
         if (receipt == null) return "empty_response".takeIf { requestBudget.wasAnsweredEmpty(visitor) }
         // Direct media of the automatic clients plays to the end for every visitor, so only SABR needs the check.
-        if (!client.useSabr || receipt.response.playabilityStatus.status != "OK" || tokenlessVisitors.isChecked(visitor)) return null
+        if (!client.useSabr || receipt.response.playabilityStatus.status != "OK" || !tokenlessVisitors.needsCheck(visitor)) return null
         val url =
             receipt.response.streamingData
                 ?.adaptiveFormats
@@ -1012,7 +1021,7 @@ internal class PlayerClientDirector(
                 ?.url ?: return null
         return when (withTimeoutOrNull(MEDIA_CHECK_TIMEOUT) { innerTube.mediaByteStatus(url, TOKEN_FREE_MEDIA_BYTES) }) {
             HttpStatusCode.PartialContent.value -> {
-                tokenlessVisitors.markChecked(visitor)
+                tokenlessVisitors.markChecked(visitor, forGood = true)
                 null
             }
 
@@ -1021,6 +1030,7 @@ internal class PlayerClientDirector(
             }
 
             else -> {
+                tokenlessVisitors.markChecked(visitor, forGood = false)
                 null
             }
         }
@@ -1737,6 +1747,7 @@ internal class PlayerRequestBudget(
     initial: Int,
     totalTime: Duration = DEFAULT_EXTRACTION_TIME_BUDGET,
     timeSource: TimeSource = TimeSource.Monotonic,
+    private val mayMintTokens: Boolean = true,
 ) {
     // Per-stage timeouts (player, visitor, token, media probe) otherwise stack across clients and config passes.
     private val deadline = timeSource.markNow() + totalTime
@@ -1821,7 +1832,7 @@ internal class PlayerRequestBudget(
         visitorsAnsweredEmpty += visitor
     }
 
-    fun isTokenUnavailable(key: PoTokenRequestKey): Boolean = key in unavailableTokens
+    fun isTokenUnavailable(key: PoTokenRequestKey): Boolean = !mayMintTokens || key in unavailableTokens
 
     /** Extraction-local: a minted token is reused by later clients with the same video/visitor/cookie binding. */
     fun mintedToken(key: PoTokenRequestKey): PoTokenResult? = mintedTokens[key]

@@ -3,6 +3,7 @@ package com.metrolist.innertubex.youtube
 import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.InnerTubeHttpException
 import com.metrolist.innertubex.models.YouTubeLocale
+import com.metrolist.innertubex.utils.canCloseConnections
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -53,6 +55,69 @@ class YouTubePagesTest {
         )
         return YouTubePages(innerTube)
     }
+
+    /** Answers one request after the other. */
+    private fun scriptedPages(vararg answers: Pair<HttpStatusCode, String>): YouTubePages {
+        val http =
+            HttpClient(
+                MockEngine {
+                    val (status, body) = answers[requests.size]
+                    requests += it
+                    respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+                },
+            ) { install(ContentNegotiation) { json() } }
+        return YouTubePages(InnerTube(http, retryDelay = {}))
+    }
+
+    private fun HttpRequestData.accepted() = Json.parseToJsonElement((body as TextContent).text).string("contentCheckOk") == "true"
+
+    @Test
+    fun playerExtrasNeedOneSmallRequestWithoutAWarning() =
+        runTest {
+            val extras = scriptedPages(HttpStatusCode.OK to EXTRAS).playerExtras("video")
+            assertEquals(listOf("en"), extras.captions.map { it.languageCode })
+            assertNull(extras.contentWarning)
+            assertEquals(PlayerParser.FIELD_MASK, requests.single().headers["X-Goog-FieldMask"])
+            assertFalse(requests.single().accepted())
+        }
+
+    @Test
+    fun playerExtrasBehindAWarningAreAskedForAgain() =
+        runTest {
+            val extras = scriptedPages(HttpStatusCode.OK to WARNING, HttpStatusCode.OK to EXTRAS).playerExtras("video")
+            assertEquals("Sensitive", extras.contentWarning)
+            assertEquals(1, extras.captions.size)
+            assertEquals(listOf(false, true), requests.map { it.accepted() })
+        }
+
+    @Test
+    fun playerExtrasSurviveRefusedConnections() =
+        runTest {
+            if (!canCloseConnections) return@runTest
+            val refused = HttpStatusCode.OK to """{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"""
+            assertEquals(1, scriptedPages(refused, refused, HttpStatusCode.OK to EXTRAS).playerExtras("video").captions.size)
+            assertEquals(List(3) { "close" }, requests.map { it.headers[HttpHeaders.Connection] })
+        }
+
+    @Test
+    fun oneRepeatIsEnoughAfterAnAcceptedRequest() =
+        runTest {
+            if (!canCloseConnections) return@runTest
+            val refused = HttpStatusCode.OK to """{"playabilityStatus":{"status":"LOGIN_REQUIRED"}}"""
+            val pages = scriptedPages(HttpStatusCode.OK to EXTRAS, refused, refused)
+            assertEquals(1, pages.playerExtras("video").captions.size)
+            assertTrue(pages.playerExtras("video").captions.isEmpty())
+            assertEquals(3, requests.size)
+        }
+
+    @Test
+    fun refusedFieldMaskFallsBackToTheWholeAnswerAndStaysOff() =
+        runTest {
+            val pages =
+                scriptedPages(HttpStatusCode.BadRequest to "{}", HttpStatusCode.OK to EXTRAS, HttpStatusCode.OK to EXTRAS)
+            repeat(2) { assertEquals(1, pages.playerExtras("video").captions.size) }
+            assertEquals(listOf(PlayerParser.FIELD_MASK, null, null), requests.map { it.headers["X-Goog-FieldMask"] })
+        }
 
     private fun sentBody(): JsonElement = Json.parseToJsonElement((requests.single().body as TextContent).text)
 
@@ -147,4 +212,10 @@ class YouTubePagesTest {
                     .getAll("fmt"),
             )
         }
+
+    private companion object {
+        const val WARNING = """{"playabilityStatus":{"status":"CONTENT_CHECK_REQUIRED","reason":"Sensitive"}}"""
+        const val EXTRAS =
+            """{"playabilityStatus":{"status":"OK"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"name":{"simpleText":"English"},"languageCode":"en","baseUrl":"https://www.youtube.com/api/timedtext?v=video"}]}}}"""
+    }
 }
