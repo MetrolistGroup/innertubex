@@ -17,6 +17,7 @@ import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.innertubex.models.response.PlayerResponse.StreamingData.Format
 import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.isSabrAudioCandidate
+import com.metrolist.innertubex.sabr.offersLiveOnlyAsPlaylist
 import com.metrolist.innertubex.sabr.requireAllowedSabrUrl
 import com.metrolist.innertubex.sabr.sabrRequestOrigin
 import com.metrolist.innertubex.sabr.toSabrBootstrap
@@ -1323,7 +1324,7 @@ class InnerTubeExtractor internal constructor(
 
             val isLive = response.videoDetails?.isLiveContent == true
 
-            if (result.useSabr) {
+            if (result.useSabr && !(hints.allowHls && response.offersLiveOnlyAsPlaylist())) {
                 if (!hints.allowSabr) {
                     logger.d(TAG, "SABR client skipped by request", details = mapOf("client" to result.clientName))
                     continue

@@ -150,6 +150,12 @@ internal fun PlayerResponse.hasSabrBootstrapPrerequisites(): Boolean {
         audio.isNotEmpty()
 }
 
+/** A running live video has no duration yet, so SABR cannot play it, but YouTube also offers it as an HLS playlist. */
+internal fun PlayerResponse.offersLiveOnlyAsPlaylist(): Boolean =
+    videoDetails?.isLiveContent == true &&
+        !streamingData?.hlsManifestUrl.isNullOrBlank() &&
+        !hasSabrBootstrapPrerequisites()
+
 internal fun PlayerResponse.isSabrAudioCandidate(format: PlayerResponse.StreamingData.Format): Boolean =
     format.isAudio && format.itag > 0 && (format.lastModified?.toLongOrNull() ?: 0L) > 0L &&
         (format.approxDurationMs?.toLongOrNull() ?: videoDetails?.lengthSeconds?.toLongOrNull()?.times(1000) ?: 0L) > 0L
