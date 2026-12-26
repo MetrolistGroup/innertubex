@@ -8,6 +8,8 @@ that `0.x` releases may contain breaking API changes.
 
 ### Added
 
+- `InnerTube.setPlaylistPrivacy`, `createPlaylistCollaborationInvite`, `stopPlaylistCollaboration` and
+  `joinPlaylistCollaboration` manage collaborative playlists.
 - `YouTubeStreams` resolves a playable stream for a video with one call and returns it as direct, HLS or SABR. When the
   usual clients all report a video as unavailable, which YouTube's bot check causes, it tries `MWEB_SABR` last.
 - `com.metrolist.innertubex.youtube.YouTubePages` with parsed plain YouTube pages: home, subscriptions, history, search
