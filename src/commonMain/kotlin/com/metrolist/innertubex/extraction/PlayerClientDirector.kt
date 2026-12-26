@@ -25,6 +25,7 @@ import com.metrolist.innertubex.models.PoTokenBinding
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.PlayerResponse
 import com.metrolist.innertubex.sabr.hasSabrBootstrapPrerequisites
+import com.metrolist.innertubex.sabr.offersLiveOnlyAsPlaylist
 import com.metrolist.innertubex.utils.ConnectionRepeats
 import com.metrolist.innertubex.w
 import io.ktor.http.HttpStatusCode
@@ -444,7 +445,7 @@ internal class PlayerClientDirector(
                 }
 
                 val yieldsDirect =
-                    (
+                    (hints.allowHls && client.useSabr && attempt.response.offersLiveOnlyAsPlaylist()) || (
                         client.useSabr &&
                             hasUsableSabrAudio(attempt.response) &&
                             (!wantVideo || hasUsableSabrVideo(attempt.response, hints.allowWebmVideo))
@@ -1437,7 +1438,7 @@ internal class PlayerClientDirector(
     ): Boolean =
         (response.playabilityStatus.status == "OK" || client.skipPlayerResponseValidation) &&
             if (client.useSabr) {
-                hasUsableSabrAudio(response)
+                hasUsableSabrAudio(response) || (allowHls && response.offersLiveOnlyAsPlaylist())
             } else if (PlaybackClientCatalog.findManifest(client)?.isProgressiveOnly() == true) {
                 hasPlaybackReadyProgressiveAudio(response)
             } else {
@@ -1483,7 +1484,9 @@ internal class PlayerClientDirector(
         useSabr: Boolean,
         hints: ContentHints,
     ): Boolean {
-        if (useSabr) return hasUsableSabrVideo(response, hints.allowWebmVideo)
+        if (useSabr) {
+            return hasUsableSabrVideo(response, hints.allowWebmVideo) || (hints.allowHls && response.offersLiveOnlyAsPlaylist())
+        }
         val streamingData = response.streamingData ?: return false
         if (hints.allowHls && !streamingData.hlsManifestUrl.isNullOrBlank()) return true
         val allFormats = (streamingData.formats ?: emptyList()) + streamingData.adaptiveFormats

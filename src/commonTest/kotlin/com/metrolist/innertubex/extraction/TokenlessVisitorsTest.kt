@@ -200,6 +200,30 @@ class TokenlessVisitorsTest {
         }
 
     @Test
+    fun liveVideoPlaysItsPlaylistWithoutATokenOrTheWatchPage() =
+        withYouTube({ json(LIVE) }) {
+            for (hints in listOf(ContentHints(wantVideo = true, sabrFirst = true), ContentHints(sabrFirst = true))) {
+                players.clear()
+                val stream = play(hints)
+                assertEquals("VISIONOS_SABR__nopo", stream.profileId)
+                assertEquals("application/x-mpegURL", stream.mimeType)
+                assertTrue(stream.audioUrl.startsWith("https://manifest.googlevideo.com/api/manifest/hls_variant/"))
+                assertNull(stream.sabrBootstrap)
+                assertEquals(true, stream.mediaMetadata?.isLive)
+                assertEquals(1, players.size)
+            }
+            assertEquals(0, watchPages)
+        }
+
+    @Test
+    fun hostWithoutPlaylistSupportNeverGetsALivePlaylist() =
+        withYouTube({ json(LIVE) }, watchVisitor = "session") {
+            val hints = ContentHints(wantVideo = true, sabrFirst = true).withStreamCapabilities(allowHls = false)
+            val stream = runCatching { play(hints) }.getOrNull()
+            assertTrue(stream?.mimeType != "application/x-mpegURL")
+        }
+
+    @Test
     fun prewarmFailureIsSilent() =
         withYouTube({ respond("{}", HttpStatusCode.InternalServerError) }) {
             extractor.prewarm(ContentHints(wantVideo = true, sabrFirst = true))
@@ -453,6 +477,10 @@ class TokenlessVisitorsTest {
         const val AGE_GATE = """{"playabilityStatus":{"status":"AGE_VERIFICATION_REQUIRED"}}"""
         const val DIRECT =
             """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"itag":140,"url":"https://r1.googlevideo.com/videoplayback?id=synthetic","mimeType":"audio/mp4","bitrate":128000,"contentLength":"3000000"}]}}"""
+
+        /** A running live video: SABR and direct formats without a duration, next to an HLS playlist. */
+        const val LIVE =
+            """{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"video","lengthSeconds":"0","isLiveContent":true},"streamingData":{"hlsManifestUrl":"https://manifest.googlevideo.com/api/manifest/hls_variant/synthetic","serverAbrStreamingUrl":"https://r1.googlevideo.com/videoplayback","adaptiveFormats":[{"itag":140,"url":"https://r1.googlevideo.com/videoplayback?id=synthetic","mimeType":"audio/mp4","bitrate":128000,"lastModified":"1700000000000000"},{"itag":160,"url":"https://r1.googlevideo.com/videoplayback?id=video","mimeType":"video/mp4","bitrate":100000,"width":256,"height":144,"lastModified":"1700000000000000"}]},"playerConfig":{"mediaCommonConfig":{"mediaUstreamerRequestConfig":{"videoPlaybackUstreamerConfig":"AQID"}}}}"""
 
         fun sabr(
             visitor: String?,
