@@ -137,6 +137,27 @@ class HttpResponseBodyTest {
         }
 
     @Test
+    fun fullBodyRejectsAnAlreadyFailedChannel() =
+        runBlocking<Unit> {
+            val channel = ByteChannel()
+            channel.cancel(IOException("interrupted"))
+            assertFailsWith<IOException> { channel.readBodyLimited(declaredLength = null, maxBytes = 1024) }
+        }
+
+    @Test
+    fun rejectedPrefixCannotBecomeASuccessfulPartialBody() =
+        runBlocking<Unit> {
+            val channel = ByteChannel(autoFlush = true)
+            channel.writeFully(ByteArray(32 * 1024))
+            assertFailsWith<IOException> {
+                channel.readPrefixLimited(64 * 1024) {
+                    channel.cancel(IOException("interrupted"))
+                    false
+                }
+            }
+        }
+
+    @Test
     fun coreResponsesStopOversizedStreamsBeforeEof() =
         runBlocking {
             val operations: List<suspend (InnerTube) -> Unit> =

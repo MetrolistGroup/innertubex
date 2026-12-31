@@ -29,38 +29,46 @@ internal suspend fun HttpResponse.bodyAsTextLimited(
             return channel.readBodyLimited(contentLength(), maxBytes).readByteArray().decodeToString()
         }
 
-        val readBuffer = ByteArray(minOf(DEFAULT_READ_BUFFER_SIZE, maxBytes))
-        var bytes = ByteArray(minOf(FIRST_STOP_CHECK_BYTES, maxBytes))
-        var size = 0
-        var nextCheck = FIRST_STOP_CHECK_BYTES.toLong()
-        while (true) {
-            // Check the final legal prefix before a read can consume bytes beyond the limit.
-            val readSize = if (size < maxBytes) minOf(readBuffer.size, maxBytes - size) else 1
-            val count = channel.readAvailable(readBuffer, 0, readSize)
-            if (count == -1) break
-            if (count == 0) continue
-            if (size > maxBytes - count) {
-                throw ResponseTooLargeException(maxBytes)
-            }
-            if (size + count > bytes.size) {
-                bytes = bytes.copyOf(minOf(maxBytes.toLong(), maxOf(size.toLong() + count, bytes.size * 2L)).toInt())
-            }
-            readBuffer.copyInto(bytes, destinationOffset = size, endIndex = count)
-            size += count
-            if (size >= nextCheck || size == maxBytes) {
-                nextCheck = size * 2L
-                val prefix = bytes.decodeToString(endIndex = completeUtf8End(bytes, size))
-                if (stopWhen(prefix)) {
-                    channel.cancel(null)
-                    return prefix
-                }
-            }
-        }
-        return bytes.decodeToString(endIndex = size)
+        return channel.readPrefixLimited(maxBytes, stopWhen)
     } catch (error: Throwable) {
         channel.cancel(error)
         throw error
     }
+}
+
+internal suspend fun ByteReadChannel.readPrefixLimited(
+    maxBytes: Int,
+    stopWhen: suspend (String) -> Boolean,
+): String {
+    val readBuffer = ByteArray(minOf(DEFAULT_READ_BUFFER_SIZE, maxBytes))
+    var bytes = ByteArray(minOf(FIRST_STOP_CHECK_BYTES, maxBytes))
+    var size = 0
+    var nextCheck = FIRST_STOP_CHECK_BYTES.toLong()
+    while (true) {
+        // Check the final legal prefix before a read can consume bytes beyond the limit.
+        val readSize = if (size < maxBytes) minOf(readBuffer.size, maxBytes - size) else 1
+        val count = readAvailable(readBuffer, 0, readSize)
+        if (count == -1) break
+        if (count == 0) continue
+        if (size > maxBytes - count) {
+            throw ResponseTooLargeException(maxBytes)
+        }
+        if (size + count > bytes.size) {
+            bytes = bytes.copyOf(minOf(maxBytes.toLong(), maxOf(size.toLong() + count, bytes.size * 2L)).toInt())
+        }
+        readBuffer.copyInto(bytes, destinationOffset = size, endIndex = count)
+        size += count
+        if (size >= nextCheck || size == maxBytes) {
+            nextCheck = size * 2L
+            val prefix = bytes.decodeToString(endIndex = completeUtf8End(bytes, size))
+            if (stopWhen(prefix)) {
+                cancel(null)
+                return prefix
+            }
+        }
+    }
+    closedCause?.let { throw it }
+    return bytes.decodeToString(endIndex = size)
 }
 
 internal suspend fun ByteReadChannel.readBodyLimited(
