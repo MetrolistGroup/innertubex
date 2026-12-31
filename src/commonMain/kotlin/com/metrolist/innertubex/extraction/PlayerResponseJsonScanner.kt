@@ -85,15 +85,14 @@ internal object PlayerResponseJsonScanner {
             }
             var streamingDataDrm = false
             while (true) {
-                val (keyStart, keyEnd, hasEscape) = readObjectKey()
+                val key = readObjectKey(KeyScope.ROOT)
                 if (malformed || unbounded) return false
-                val isStreamingData = keyEqualsExact(keyStart, keyEnd, hasEscape, "streamingData")
                 skipWhitespace()
                 if (pos >= length) {
                     malformed = true
                     return false
                 }
-                if (isStreamingData) {
+                if (key != null) {
                     streamingDataDrm =
                         if (payload[pos] == '{') {
                             scanStreamingDataObject()
@@ -120,15 +119,15 @@ internal object PlayerResponseJsonScanner {
             var formatsDrm = false
             var adaptiveFormatsDrm = false
             while (true) {
-                val (keyStart, keyEnd, hasEscape) = readObjectKey()
+                val key = readObjectKey(KeyScope.STREAMING_DATA)
                 if (malformed || unbounded) return false
                 skipWhitespace()
                 if (pos >= length) {
                     malformed = true
                     return false
                 }
-                when {
-                    keyEqualsExact(keyStart, keyEnd, hasEscape, "formats") -> {
+                when (key) {
+                    "formats" -> {
                         formatsDrm =
                             if (payload[pos] == '[') {
                                 scanFormatArray()
@@ -138,7 +137,7 @@ internal object PlayerResponseJsonScanner {
                             }
                     }
 
-                    keyEqualsExact(keyStart, keyEnd, hasEscape, "adaptiveFormats") -> {
+                    "adaptiveFormats" -> {
                         adaptiveFormatsDrm =
                             if (payload[pos] == '[') {
                                 scanFormatArray()
@@ -148,16 +147,15 @@ internal object PlayerResponseJsonScanner {
                             }
                     }
 
-                    matchesKnownDrmKey(keyStart, keyEnd, hasEscape) -> {
-                        val exactKey = extractExactKey(keyStart, keyEnd, hasEscape) ?: return false
-                        val truthy = scanDrmValue()
-                        if (unbounded || malformed) return false
-                        val markers = ownMarkers ?: LinkedHashMap<String, Boolean>(4).also { ownMarkers = it }
-                        markers[exactKey] = truthy
+                    null -> {
+                        scanIgnoredValue()
                     }
 
                     else -> {
-                        scanIgnoredValue()
+                        val truthy = scanDrmValue()
+                        if (unbounded || malformed) return false
+                        val markers = ownMarkers ?: LinkedHashMap<String, Boolean>(4).also { ownMarkers = it }
+                        markers[key] = truthy
                     }
                 }
                 if (unbounded || malformed) return false
@@ -200,19 +198,18 @@ internal object PlayerResponseJsonScanner {
             }
             var ownMarkers: LinkedHashMap<String, Boolean>? = null
             while (true) {
-                val (keyStart, keyEnd, hasEscape) = readObjectKey()
+                val key = readObjectKey(KeyScope.FORMAT)
                 if (malformed || unbounded) return false
                 skipWhitespace()
                 if (pos >= length) {
                     malformed = true
                     return false
                 }
-                if (matchesKnownDrmKey(keyStart, keyEnd, hasEscape)) {
-                    val exactKey = extractExactKey(keyStart, keyEnd, hasEscape) ?: return false
+                if (key != null) {
                     val truthy = scanDrmValue()
                     if (unbounded || malformed) return false
                     val markers = ownMarkers ?: LinkedHashMap<String, Boolean>(4).also { ownMarkers = it }
-                    markers[exactKey] = truthy
+                    markers[key] = truthy
                 } else {
                     scanIgnoredValue()
                 }
@@ -412,33 +409,64 @@ internal object PlayerResponseJsonScanner {
             }
         }
 
-        private data class KeySpan(
-            val start: Int,
-            val end: Int,
-            val hasEscape: Boolean,
-        )
+        private enum class KeyScope {
+            ROOT,
+            STREAMING_DATA,
+            FORMAT,
+            IGNORED,
+        }
 
-        private fun readObjectKey(): KeySpan {
+        // Consume every key for bounds checking, but return only names that matter in this object.
+        private fun readObjectKey(scope: KeyScope = KeyScope.IGNORED): String? {
             skipWhitespace()
             if (pos >= length || payload[pos] != '"') {
                 malformed = true
-                return KeySpan(0, 0, false)
+                return null
             }
             val keyStart = pos
             val hasEscape = scanStringEnd()
-            if (malformed) return KeySpan(0, 0, false)
+            if (malformed) return null
             val keyEnd = pos
             skipWhitespace()
             if (pos >= length || payload[pos] != ':') {
                 malformed = true
-                return KeySpan(0, 0, false)
+                return null
             }
             if (++entries > MAX_ENTRIES) {
                 unbounded = true
-                return KeySpan(0, 0, false)
+                return null
             }
             pos++
-            return KeySpan(keyStart, keyEnd, hasEscape)
+            if (scope == KeyScope.IGNORED) return null
+
+            if (hasEscape) {
+                val decoded = decodeJsonString(keyStart, keyEnd) ?: return null
+                return recognizedKey(scope, decoded, 0, decoded.length)
+            }
+            return recognizedKey(scope, payload, keyStart + 1, keyEnd - keyStart - 2)
+        }
+
+        private fun recognizedKey(
+            scope: KeyScope,
+            text: String,
+            start: Int,
+            size: Int,
+        ): String? {
+            fun matches(key: String) = size == key.length && text.regionMatches(start, key, 0, size)
+
+            if (scope == KeyScope.ROOT) return if (matches("streamingData")) "streamingData" else null
+            if (scope == KeyScope.STREAMING_DATA) {
+                if (matches("formats")) return "formats"
+                if (matches("adaptiveFormats")) return "adaptiveFormats"
+            }
+            if (size !in 8..20) return null
+            for (key in KNOWN_DRM_KEYS) {
+                if (size == key.length && text.regionMatches(start, key, 0, size, ignoreCase = true)) {
+                    // Duplicate keys overwrite by exact spelling before case-insensitive lookup.
+                    return text.substring(start, start + size)
+                }
+            }
+            return null
         }
 
         private fun scanStringValue(checkDrm: Boolean): Boolean {
@@ -502,57 +530,6 @@ internal object PlayerResponseJsonScanner {
             malformed = true
             return hasEscape
         }
-
-        private fun keyEqualsExact(
-            quoteStart: Int,
-            quoteEndExclusive: Int,
-            hasEscape: Boolean,
-            expected: String,
-        ): Boolean {
-            if (!hasEscape) {
-                val contentStart = quoteStart + 1
-                val contentLen = quoteEndExclusive - 1 - contentStart
-                return contentLen == expected.length && payload.regionMatches(contentStart, expected, 0, contentLen)
-            }
-            val decoded = decodeJsonString(quoteStart, quoteEndExclusive) ?: return false
-            return decoded == expected
-        }
-
-        private fun matchesKnownDrmKey(
-            quoteStart: Int,
-            quoteEndExclusive: Int,
-            hasEscape: Boolean,
-        ): Boolean {
-            if (!hasEscape) {
-                val contentStart = quoteStart + 1
-                val contentLen = quoteEndExclusive - 1 - contentStart
-                // All 13 known DRM markers have lengths between 8 ("widevine") and 20 ("contentprotectionids").
-                if (contentLen !in 8..20) return false
-                for (key in KNOWN_DRM_KEYS) {
-                    if (contentLen == key.length && payload.regionMatches(contentStart, key, 0, contentLen, ignoreCase = true)) {
-                        return true
-                    }
-                }
-                return false
-            }
-            val decoded = decodeJsonString(quoteStart, quoteEndExclusive) ?: return false
-            if (decoded.length !in 8..20) return false
-            for (key in KNOWN_DRM_KEYS) {
-                if (decoded.equals(key, ignoreCase = true)) return true
-            }
-            return false
-        }
-
-        private fun extractExactKey(
-            quoteStart: Int,
-            quoteEndExclusive: Int,
-            hasEscape: Boolean,
-        ): String? =
-            if (!hasEscape) {
-                payload.substring(quoteStart + 1, quoteEndExclusive - 1)
-            } else {
-                decodeJsonString(quoteStart, quoteEndExclusive)
-            }
 
         private fun markersHaveDrm(markers: LinkedHashMap<String, Boolean>?): Boolean {
             if (markers == null || markers.isEmpty()) return false

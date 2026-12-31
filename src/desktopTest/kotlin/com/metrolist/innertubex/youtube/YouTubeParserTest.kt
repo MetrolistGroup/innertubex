@@ -103,6 +103,30 @@ class YouTubeParserTest {
     }
 
     @Test
+    fun `comments keep the latest entity and the first view of each id`() {
+        fun mutation(
+            key: String,
+            id: String,
+        ) = """{"entityKey":"$key","payload":{"commentEntityPayload":{"properties":{"commentId":"$id"}}}}"""
+
+        val json =
+            """{"items":[
+                {"commentThreadRenderer":{"commentViewModel":{"commentViewModel":{"commentKey":"a","pinnedText":"Pinned"}},
+                    "replies":{"commentRepliesRenderer":{"continuationCommand":{"token":"replies"}}}}},
+                {"commentViewModel":{"commentKey":"b"}},
+                {"commentViewModel":{"commentKey":"duplicate"}},
+                {"commentViewModel":{"commentKey":"removed"}}],
+                "frameworkUpdates":{"entityBatchUpdate":{"mutations":[
+                    ${mutation("a", "old")},${mutation("a", "2")},${mutation("b", "1")},${mutation("duplicate", "2")},
+                    ${mutation("removed", "3")},{"entityKey":"removed"}]}}}"""
+        val comments = CommentParser.parse(Json.parseToJsonElement(json), "v").comments
+        assertEquals(listOf("2", "1"), comments.map { it.id })
+        assertTrue(comments.first().isPinned)
+        assertEquals("replies", comments.first().repliesToken)
+        assertNull(comments.last().repliesToken)
+    }
+
+    @Test
     fun `player extras expose captions and storyboard`() {
         val extras = PlayerParser.extras(fixture("player_ios"))
         assertTrue(extras.captions.any { it.languageCode == "en" && !it.isAutomatic })
@@ -268,6 +292,15 @@ class YouTubeParserTest {
     }
 
     @Test
+    fun `stream prefixes use Unicode case folding at any offset`() {
+        assertTrue(saysStreamed("40K · ſTrEaMeD 2 years ago"))
+        assertTrue(saysStreamed("40K · ıgorri zen"))
+        assertTrue(saysStreamed("40K · Kusakazwe"))
+        assertFalse(saysStreamed("40K · ſTrea"))
+        assertFalse(saysStreamed("40K · ųtreamed"))
+    }
+
+    @Test
     fun `badges tell live and members-only videos apart`() {
         fun lockup(
             id: String,
@@ -292,6 +325,28 @@ class YouTubeParserTest {
         assertEquals(listOf("b", "d"), videos.filter { it.isLive }.map { it.id })
         assertEquals(listOf("e"), videos.filter { it.wasLive }.map { it.id })
         assertEquals("LIVE", videos[3].durationText)
+    }
+
+    @Test
+    fun `a linked channel takes priority over an unlinked row and empty rows do not count`() {
+        fun video(rows: String): VideoItem {
+            val json = """{"lockupViewModel":{"contentId":"v","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
+                "metadata":{"lockupMetadataViewModel":{"title":"T","metadata":{"contentMetadataViewModel":{"metadataRows":[$rows]}}}}}}"""
+            return FeedParser.parse(Json.parseToJsonElement(json)).items.single() as VideoItem
+        }
+
+        val empty = """{"metadataParts":[]},null,{"metadataParts":{}}"""
+        val views = """{"metadataParts":[{"text":"42 views"}]}"""
+        val name = """{"metadataParts":[{"text":"Channel"}]}"""
+        val linked = """{"metadataParts":[{"text":"Linked","browseEndpoint":{"browseId":"UC123"}}]}"""
+        val single = video("$empty,$views")
+        assertNull(single.channelName)
+        assertEquals("42 views", single.details)
+        assertEquals("Channel", video("$empty,$name,$views").channelName)
+        val preferred = video("$name,$linked,$views")
+        assertEquals("Linked", preferred.channelName)
+        assertEquals("UC123", preferred.channelId)
+        assertEquals("Channel \u00b7 42 views", preferred.details)
     }
 
     @Test

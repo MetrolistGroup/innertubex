@@ -34,29 +34,45 @@ class CaptionsTest {
                 timings.joinToString(",") { timing ->
                     """{"transcriptCueRenderer":{"cue":{"simpleText":"cue"},$timing}}"""
                 }
-            val body =
-                """{"actions":[{"updateEngagementPanelAction":{"content":{"transcriptRenderer":{"body":{ """ +
-                    """"transcriptBodyRenderer":{"cueGroups":[{"transcriptCueGroupRenderer":{"cues":[$cues]}}]}}}}}}]}"""
-            val client =
-                HttpClient(MockEngine { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json")) }) {
-                    install(ContentNegotiation) { json() }
-                }
-            val innerTube = InnerTube(client)
-            try {
-                assertEquals(
-                    listOf(
-                        TranscriptCue("cue", Long.MAX_VALUE, 0),
-                        TranscriptCue("cue", 0, Long.MAX_VALUE),
-                        TranscriptCue("cue", Long.MAX_VALUE - 1, 1),
-                        TranscriptCue("cue", 0, 0),
-                    ),
-                    innerTube.transcriptCues(YouTubeClient.WEB, "video"),
-                )
-            } finally {
-                innerTube.close()
-                client.close()
-            }
+            assertEquals(
+                listOf(
+                    TranscriptCue("cue", Long.MAX_VALUE, 0),
+                    TranscriptCue("cue", 0, Long.MAX_VALUE),
+                    TranscriptCue("cue", Long.MAX_VALUE - 1, 1),
+                    TranscriptCue("cue", 0, 0),
+                ),
+                transcript(cues),
+            )
         }
+
+    @Test
+    fun transcriptTrimsEdgeNotesBeforeWhitespaceAndChecksTheTrimmedLength() =
+        runBlocking {
+            val limit = "x".repeat(16 * 1024)
+            val texts = listOf("", "♪♪", "♪\u2003♪", "♪♪\u2003歌 🎵\u00a0♪", " ♪hello♪ ", "♪ $limit ♪", "${limit}x")
+            val cues =
+                texts.joinToString(",") { text ->
+                    """{"transcriptCueRenderer":{"cue":{"simpleText":"$text"},"startOffsetMs":0}}"""
+                }
+            assertEquals(listOf("歌 🎵", "♪hello♪", limit), transcript(cues).map { it.text })
+        }
+
+    private suspend fun transcript(cues: String): List<TranscriptCue> {
+        val body =
+            """{"actions":[{"updateEngagementPanelAction":{"content":{"transcriptRenderer":{"body":{ """ +
+                """"transcriptBodyRenderer":{"cueGroups":[{"transcriptCueGroupRenderer":{"cues":[$cues]}}]}}}}}}]}"""
+        val client =
+            HttpClient(MockEngine { respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json")) }) {
+                install(ContentNegotiation) { json() }
+            }
+        val innerTube = InnerTube(client)
+        return try {
+            innerTube.transcriptCues(YouTubeClient.WEB, "video")
+        } finally {
+            innerTube.close()
+            client.close()
+        }
+    }
 
     @Test
     fun captionTransportCancellationRemainsCancellation() =

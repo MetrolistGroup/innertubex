@@ -75,7 +75,6 @@ import io.ktor.http.userAgent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.errors.IOException
-import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -97,7 +96,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.io.readByteArray
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -677,12 +675,10 @@ class InnerTube(
                         .save()
                         .response
                 }
-                check((response.contentLength() ?: 0L) <= maxBytes) { "Response exceeded the $maxBytes byte limit" }
-                val bytes = channel.readRemaining(maxBytes.toLong() + 1).readByteArray()
-                check(bytes.size <= maxBytes) { "Response exceeded the $maxBytes byte limit" }
+                val body = channel.readBodyLimited(response.contentLength(), maxBytes)
                 // Preserve replayable HttpResponse bodies without saving an unbounded network stream.
                 response.call
-                    .replaceResponse { ByteReadChannel(bytes) }
+                    .replaceResponse { ByteReadChannel(body) }
                     .save()
                     .response
             } finally {

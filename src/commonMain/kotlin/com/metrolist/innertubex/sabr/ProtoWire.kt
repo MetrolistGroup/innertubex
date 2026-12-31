@@ -83,7 +83,7 @@ internal class ProtoWriter(
         messageBytes(field, packed)
     }
 
-    fun packedInt32(
+    inline fun packedInt32(
         field: Int,
         emit: ((Int) -> Unit) -> Unit,
     ) {
@@ -92,7 +92,7 @@ internal class ProtoWriter(
         messageBytes(field, packed)
     }
 
-    fun message(
+    inline fun message(
         field: Int,
         block: ProtoWriter.() -> Unit,
     ) {

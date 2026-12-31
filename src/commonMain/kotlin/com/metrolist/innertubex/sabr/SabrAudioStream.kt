@@ -251,6 +251,7 @@ private class SabrMediaStream(
         private val requestWriter = ProtoWriter()
         private val readBuffer = ByteArray(64 * 1024)
         private val chunkEvents = ArrayDeque<SabrEvent>(8)
+        private val enqueueEvent: (SabrEvent) -> Unit = chunkEvents::addLast
 
         private val processor =
             SabrUmpProcessor(
@@ -601,7 +602,7 @@ private class SabrMediaStream(
                     state.responseBytes += count
                     lastResponseBytes = state.responseBytes
                     try {
-                        processor.feed(readBuffer, count) { chunkEvents += it }
+                        processor.feed(readBuffer, count, enqueueEvent)
                         while (chunkEvents.isNotEmpty()) {
                             processEvent(chunkEvents.removeFirst(), scope, state)
                             if (state.terminalProtection) break

@@ -10,8 +10,10 @@ internal object RichTextParser {
         currentVideoId: String?,
     ): RichText? {
         val text = node.string("content") ?: return null
+        val runs = node.array("commandRuns")
+        if (runs.isEmpty()) return RichText(text)
         val links =
-            node.array("commandRuns").mapNotNull { run ->
+            runs.mapNotNull { run ->
                 val start = run.string("startIndex")?.toIntOrNull() ?: 0
                 val end = start + (run.string("length")?.toIntOrNull() ?: return@mapNotNull null)
                 if (start !in 0..end || end > text.length) return@mapNotNull null
@@ -22,9 +24,12 @@ internal object RichTextParser {
 
     /** Parses `runs`, where each piece of text carries its own link. */
     fun runs(node: JsonElement?): RichText {
-        val text = StringBuilder(node.string("simpleText").orEmpty())
+        val simpleText = node.string("simpleText").orEmpty()
+        val runs = node.array("runs")
+        if (runs.isEmpty()) return RichText(simpleText)
+        val text = StringBuilder(simpleText)
         val links = mutableListOf<TextLink>()
-        node.array("runs").forEach { run ->
+        runs.forEach { run ->
             val start = text.length
             text.append(run.string("text").orEmpty())
             target(run.at("navigationEndpoint"), null)?.let { links += TextLink(start, text.length, it) }
@@ -36,6 +41,7 @@ internal object RichTextParser {
         command: JsonElement?,
         currentVideoId: String?,
     ): LinkTarget? {
+        if (command == null) return null
         command.at("watchEndpoint")?.let { watch ->
             val id = watch.string("videoId") ?: return null
             val seconds = watch.string("startTimeSeconds")?.toIntOrNull()

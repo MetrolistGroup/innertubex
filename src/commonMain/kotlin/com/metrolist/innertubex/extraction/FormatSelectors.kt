@@ -9,42 +9,68 @@ public fun selectBestAudioFormat(
     audioQuality: AudioQuality = AudioQuality.AUTO,
     requireUrl: Boolean = true,
 ): Format? {
-    val validFormats =
-        originalAudioTrack(
-            formats.filter {
-                it.isAudio && it.mimeType.startsWith("audio/", ignoreCase = true) &&
-                    (!requireUrl || !it.url.isNullOrBlank())
-            },
-        )
-    if (validFormats.isEmpty()) return null
-    return when (audioQuality) {
-        AudioQuality.LOW -> {
-            validFormats.filter { it.mimeType.contains("audio/mp4", ignoreCase = true) }.minByOrNull { it.bitrate }
-                ?: validFormats.minByOrNull { it.bitrate }
+    var best: Format? = null
+    var bestTrackRank = 0
+    var bestHasPreferredContainer = false
+    var bestScore = 0L
+    for (format in formats) {
+        if (!format.isAudio || !format.mimeType.startsWith("audio/", ignoreCase = true)) continue
+        if (requireUrl && format.url.isNullOrBlank()) continue
+
+        // Track priority comes before container eligibility, even if the original has no MP4.
+        val trackRank = format.audioTrackRank()
+        if (trackRank < bestTrackRank) continue
+        if (trackRank > bestTrackRank) {
+            bestTrackRank = trackRank
+            best = null
         }
 
-        AudioQuality.AUTO -> {
-            validFormats.filter { it.mimeType.contains("audio/webm", ignoreCase = true) }.maxByOrNull(::audioFormatScore)
-                ?: validFormats.maxByOrNull(::audioFormatScore)
-        }
+        val preferred: Boolean
+        val score: Long
+        when (audioQuality) {
+            AudioQuality.HIGH -> {
+                if (best == null || highAudioFormatComparator.compare(format, best) > 0) best = format
+                continue
+            }
 
-        AudioQuality.HIGH -> {
-            validFormats.maxWithOrNull(highAudioFormatComparator)
-        }
+            AudioQuality.LOW -> {
+                preferred = format.mimeType.contains("audio/mp4", ignoreCase = true)
+                score = -format.bitrate.toLong()
+            }
 
-        AudioQuality.MP4 -> {
-            validFormats.filter { it.mimeType.contains("audio/mp4", ignoreCase = true) }.maxByOrNull(::audioFormatScore)
+            AudioQuality.AUTO -> {
+                val container = format.audioContainerRank()
+                preferred = container == 2
+                score = format.audioFormatScore(container)
+            }
+
+            AudioQuality.MP4 -> {
+                if (!format.mimeType.contains("audio/mp4", ignoreCase = true)) continue
+                preferred = true
+                score = format.audioFormatScore(format.audioContainerRank())
+            }
+        }
+        val better =
+            when {
+                best == null -> true
+                preferred != bestHasPreferredContainer -> preferred
+                else -> score > bestScore
+            }
+        if (better) {
+            best = format
+            bestHasPreferredContainer = preferred
+            bestScore = score
         }
     }
+    return best
 }
 
-// Multi-language uploads expose one format per dubbed track; a dub can outrank the original by bitrate.
-private fun originalAudioTrack(formats: List<Format>): List<Format> =
-    formats
-        .filter { it.audioContent() == "original" }
-        .ifEmpty {
-            formats.filter { it.audioTrack?.audioIsDefault == true }
-        }.ifEmpty { formats }
+private fun Format.audioTrackRank(): Int =
+    when {
+        audioContent() == "original" -> 2
+        audioTrack?.audioIsDefault == true -> 1
+        else -> 0
+    }
 
 // xtags is a base64url protobuf map of repeated {1: key, 2: value} entries, e.g. acont=original.
 private fun Format.audioContent(): String? {
@@ -85,35 +111,34 @@ public fun selectBestVideoFormat(
     requireUrl: Boolean = true,
     maxHeight: Int = 2160,
 ): Format? {
-    val validFormats = if (requireUrl) formats.filter { !it.url.isNullOrBlank() } else formats
-    val videoFormats = validFormats.filter { it.width != null && (it.height ?: 0) > 0 }
-    if (videoFormats.isEmpty()) return null
-    val withinCap = videoFormats.filter { it.height!! <= maxHeight }
-    return withinCap.maxWithOrNull(videoFormatComparator)
-        ?: videoFormats
-            .groupBy { it.height!! }
-            .minByOrNull { it.key }
-            ?.value
-            ?.maxWithOrNull(videoFormatComparator)
+    var best: Format? = null
+    for (format in formats) {
+        val height = format.height ?: continue
+        if (format.width == null || height <= 0 || (requireUrl && format.url.isNullOrBlank())) continue
+        val bestHeight = best?.height
+        val better =
+            when {
+                bestHeight == null -> true
+                height == bestHeight -> videoFormatComparator.compare(format, best) > 0
+                bestHeight > maxHeight -> height < bestHeight
+                else -> height <= maxHeight && height > bestHeight
+            }
+        if (better) best = format
+    }
+    return best
 }
 
-private fun audioFormatScore(format: Format): Long {
-    val codecRank =
-        when {
-            format.mimeType.contains("audio/webm", ignoreCase = true) -> 100
-            format.mimeType.contains("audio/mp4", ignoreCase = true) -> 50
-            else -> 0
-        }
+private fun Format.audioFormatScore(containerRank: Int): Long {
     val channelBonus =
-        when (format.audioChannels) {
+        when (audioChannels) {
             2 -> 50_000
             1 -> 0
             else -> 25_000
         }
-    return codecRank * 1_000_000L +
+    return containerRank * 50_000_000L +
         channelBonus +
-        format.bitrate.toLong() +
-        (format.audioSampleRate ?: 0).coerceIn(0, 48_000) / 10
+        bitrate.toLong() +
+        (audioSampleRate ?: 0).coerceIn(0, 48_000) / 10
 }
 
 private val highAudioFormatComparator =
@@ -138,12 +163,11 @@ private fun Format.audioContainerRank(): Int =
 
 // AVC and VP9 both have broad native decoding support; avoid excess bitrate at the same resolution.
 private val videoFormatComparator =
-    compareBy<Format> { it.height ?: 0 }
-        .thenBy {
-            val codec = it.mimeType.lowercase()
-            when {
-                "av01" in codec -> 1
-                "avc1" in codec || "vp09" in codec || "vp9" in codec || "video/mp4" in codec || "video/webm" in codec -> 2
-                else -> 0
-            }
-        }.thenByDescending { it.bitrate.takeIf { bitrate -> bitrate > 0 } ?: Int.MAX_VALUE }
+    compareBy<Format> {
+        val codec = it.mimeType.lowercase()
+        when {
+            "av01" in codec -> 1
+            "avc1" in codec || "vp09" in codec || "vp9" in codec || "video/mp4" in codec || "video/webm" in codec -> 2
+            else -> 0
+        }
+    }.thenByDescending { it.bitrate.takeIf { bitrate -> bitrate > 0 } ?: Int.MAX_VALUE }

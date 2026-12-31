@@ -19,6 +19,7 @@ import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -107,6 +108,38 @@ class HttpResponseBodyTest {
                 } finally {
                     client.close()
                 }
+            }
+        }
+
+    @Test
+    fun fullBodyDecodesUtf8AcrossSegmentsAtExactLimit() =
+        runBlocking {
+            val text = "a".repeat(8191) + "\u20ac" + "b".repeat(8192)
+            val bytes = text.encodeToByteArray()
+            val client = HttpClient(MockEngine { respond(ByteReadChannel(bytes)) })
+            try {
+                client.prepareGet("https://example.test").execute { response ->
+                    assertEquals(text, response.bodyAsTextLimited(bytes.size))
+                }
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun fullBodyPropagatesStreamFailure() =
+        runBlocking {
+            val channel = ByteChannel(autoFlush = true)
+            val client = HttpClient(MockEngine { respond(channel) })
+            try {
+                client.prepareGet("https://example.test").execute { response ->
+                    channel.writeFully("partial".encodeToByteArray())
+                    launch { channel.cancel(IOException("interrupted")) }
+                    val failure = assertFailsWith<IOException> { response.bodyAsTextLimited(1024) }
+                    assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it.message == "interrupted" })
+                }
+            } finally {
+                client.close()
             }
         }
 

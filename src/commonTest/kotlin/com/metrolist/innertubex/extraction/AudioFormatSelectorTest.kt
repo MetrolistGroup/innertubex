@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class AudioFormatSelectorTest {
     @Test
@@ -48,6 +49,24 @@ class AudioFormatSelectorTest {
         val defaultOnly = original.copy(xtags = null, audioTrack = Format.AudioTrack(id = "en-US.4", audioIsDefault = true))
         assertEquals("https://original", selectBestAudioFormat(listOf(dub, defaultOnly))?.url)
         assertEquals("https://dub", selectBestAudioFormat(listOf(dub))?.url)
+    }
+
+    @Test
+    fun originalTrackTakesPriorityEvenWhenOnlyTheDubHasMp4() {
+        val dub = Format(itag = 140, mimeType = "audio/mp4", bitrate = 128_000, url = "https://dub")
+        val original = dub.copy(itag = 251, mimeType = "audio/webm", xtags = "ChEKBWFjb250EghvcmlnaW5hbAoNCgRsYW5nEgVlbi1VUw")
+        val formats = listOf(dub, original, dub.copy(bitrate = 256_000))
+        assertNull(selectBestAudioFormat(formats, AudioQuality.MP4))
+        assertSame(original, selectBestAudioFormat(formats, AudioQuality.LOW))
+        assertSame(original, selectBestAudioFormat(formats, AudioQuality.HIGH))
+    }
+
+    @Test
+    fun keepsFirstAudioFormatOnTies() {
+        val first = Format(itag = 140, mimeType = "audio/mp4", bitrate = 128_000, url = "https://audio")
+        for (quality in AudioQuality.entries) {
+            assertSame(first, selectBestAudioFormat(listOf(first, first.copy()), quality))
+        }
     }
 
     @Test
