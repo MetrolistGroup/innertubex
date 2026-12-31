@@ -460,6 +460,26 @@ https://a.googlevideo.com/videoplayback/two
             }
         }
 
+    @Test fun replayPlaylistsAllowOneMiBAndRejectTheNextByte() =
+        runBlocking {
+            val source = stream("http://127.0.0.1:8877/fixture/master", 0, "application/x-mpegURL")
+            val master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\naudio\n"
+            val playlist = "#EXTM3U\n#EXTINF:2,\npart0\n#EXT-X-ENDLIST\n#".padEnd(1024 * 1024, 'x')
+            for (nested in listOf(false, true)) {
+                var body = playlist
+                HttpClient(
+                    MockEngine { request ->
+                        respond(if (nested && request.url.encodedPath.endsWith("/master")) master else body)
+                    },
+                ).use { http ->
+                    suspend fun load() = HlsSession(http, source, MediaBudget(2_000_000), true).initialTarget(1_000, 500)
+                    assertEquals(0L, load())
+                    body += "x"
+                    assertEquals("HLS body limit", assertFailsWith<IllegalStateException> { load() }.message)
+                }
+            }
+        }
+
     @Test fun hlsAdtsAudioWithoutMap() =
         runBlocking {
             assumeTrue(hasFfmpeg())

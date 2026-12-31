@@ -249,6 +249,9 @@ internal fun parseHls(
     return HlsList(parts, "#EXT-X-ENDLIST" in lines, sequence, target)
 }
 
+// Long replays can contain hundreds of signed segment URLs.
+private const val MAX_PLAYLIST_BYTES = 1024 * 1024
+
 internal class HlsSession(
     private val http: HttpClient,
     private val stream: ExtractedStream,
@@ -264,14 +267,15 @@ internal class HlsSession(
 
     private suspend fun load(): HlsList {
         if (selected == null) {
-            val root = fetch(stream.audioUrl, limit = 262_144).decodeToString()
+            val root = fetch(stream.audioUrl, limit = MAX_PLAYLIST_BYTES).decodeToString()
             val choice = hlsSelection(root, stream.audioUrl, localFixture, stream.bitrate, quality)
             selected = choice?.first ?: stream.audioUrl
             representation = choice?.second ?: "MEDIA_0"
             last = if (selected == stream.audioUrl) parseHls(root, stream.audioUrl, localFixture) else null
         }
         last?.takeIf { it.end }?.let { return it }
-        val playlist = parseHls(fetch(checkNotNull(selected), limit = 262_144).decodeToString(), checkNotNull(selected), localFixture)
+        val url = checkNotNull(selected)
+        val playlist = parseHls(fetch(url, limit = MAX_PLAYLIST_BYTES).decodeToString(), url, localFixture)
         last?.let { previous ->
             val skipped = playlist.sequence - previous.sequence
             check(skipped in 0..previous.parts.size.toLong()) { "HLS window advanced without timebase" }
