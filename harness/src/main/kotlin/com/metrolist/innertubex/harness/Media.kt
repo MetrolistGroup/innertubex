@@ -63,17 +63,22 @@ internal fun allowedMedia(url: String): Boolean =
             value.encodedPath == "/videoplayback"
     }.getOrDefault(false)
 
-/** Follows CDN redirects between media endpoints only, as every app media reader does; other requests keep no-redirect. */
+/** Follow CDN redirects for media GETs only. SABR handles its own redirects inside the protocol. */
 internal object MediaRedirects : okhttp3.Interceptor {
     override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
         var request = chain.request()
-        if (!allowedMedia(request.url.toString())) return chain.proceed(request)
+        if (request.method != "GET" || !allowedHls(request.url.toString())) return chain.proceed(request)
         repeat(6) {
             val response = chain.proceed(request)
             val target = response.header("Location")?.let(request.url::resolve)
-            if (!response.isRedirect || target == null || !allowedMedia(target.toString())) return response
+            if (!response.isRedirect || target == null || !allowedHls(target.toString())) return response
             response.close()
-            request = request.newBuilder().url(target).build()
+            // Account headers belong to the initial endpoint only.
+            val next = okhttp3.Request.Builder().url(target)
+            for (name in listOf("Range", "Accept-Encoding", "User-Agent")) {
+                request.header(name)?.let { next.header(name, it) }
+            }
+            request = next.build()
         }
         throw java.io.IOException("Media exceeded the redirect limit")
     }
