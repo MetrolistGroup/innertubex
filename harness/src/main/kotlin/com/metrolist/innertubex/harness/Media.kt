@@ -34,8 +34,11 @@ internal fun matchesProfile(
         requested in AUTOMATIC_SELECTIONS &&
             (
                 PlaybackClientCatalog.automaticManifests +
-                    // Extraction can additionally select legacy normal audio after obtaining visitor data.
-                    listOfNotNull(PlaybackClientCatalog.find("VISIONOS_0_1")?.manifest)
+                    // The extractor can also select legacy audio or fall back to the embedded player.
+                    listOfNotNull(
+                        PlaybackClientCatalog.findManifest("VISIONOS_0_1"),
+                        PlaybackClientCatalog.findManifest("WEB_EMBEDDED_PLAYER"),
+                    )
             ).any {
                 stream.profileId in PlaybackClientCatalog.profileIds(it, stream.profileId.endsWith("__po"))
             }
