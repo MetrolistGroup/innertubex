@@ -36,6 +36,14 @@ InnerTubeX powers YouTube API access and stream extraction in a growing number o
 | [Muzza](https://github.com/Maloy-Android/Muzza) | ![Stars](https://img.shields.io/github/stars/Maloy-Android/Muzza) | ![Downloads](https://img.shields.io/github/downloads/Maloy-Android/Muzza/total) |
 | [N-Zik](https://github.com/N-Zik-Group/N-Zik) | ![Stars](https://img.shields.io/github/stars/N-Zik-Group/N-Zik) | ![Downloads](https://img.shields.io/github/downloads/N-Zik-Group/N-Zik/total) |
 | [OpenTune](https://github.com/justshivv/Opentune) | ![Stars](https://img.shields.io/github/stars/justshivv/Opentune) | ![Downloads](https://img.shields.io/github/downloads/justshivv/Opentune/total) |
+| [SimpMusic](https://github.com/maxrave-dev/SimpMusic) | ![Stars](https://img.shields.io/github/stars/maxrave-dev/SimpMusic) | ![Downloads](https://img.shields.io/github/downloads/maxrave-dev/SimpMusic/total) |
+| [Melo](https://github.com/aarush-io/melo) | ![Stars](https://img.shields.io/github/stars/aarush-io/melo) | ![Downloads](https://img.shields.io/github/downloads/aarush-io/melo/total) |
+| [SpatialFlow](https://github.com/MythicalSHUB/SpatialFlow) | ![Stars](https://img.shields.io/github/stars/MythicalSHUB/SpatialFlow) | ![Downloads](https://img.shields.io/github/downloads/MythicalSHUB/SpatialFlow/total) |
+| [Laya](https://github.com/impin2rex/Laya) | ![Stars](https://img.shields.io/github/stars/impin2rex/Laya) | ![Downloads](https://img.shields.io/github/downloads/impin2rex/Laya/total) |
+| [Umihi Music](https://github.com/ilianoKokoro/umihi-music) | ![Stars](https://img.shields.io/github/stars/ilianoKokoro/umihi-music) | ![Downloads](https://img.shields.io/github/downloads/ilianoKokoro/umihi-music/total) |
+| [InterTune](https://github.com/ItzSkyeYT/InterTune) | ![Stars](https://img.shields.io/github/stars/ItzSkyeYT/InterTune) | ![Downloads](https://img.shields.io/github/downloads/ItzSkyeYT/InterTune/total) |
+| [Hikari](https://github.com/codegeasse1/hikari) | ![Stars](https://img.shields.io/github/stars/codegeasse1/hikari) | ![Downloads](https://img.shields.io/github/downloads/codegeasse1/hikari/total) |
+| [ii-p3drovfx](https://github.com/P3DROVFX/ii-p3drovfx) | ![Stars](https://img.shields.io/github/stars/P3DROVFX/ii-p3drovfx) | ![Downloads](https://img.shields.io/github/downloads/P3DROVFX/ii-p3drovfx/total) |
 
 ... and many more
 
