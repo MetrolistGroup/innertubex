@@ -148,6 +148,70 @@ class SabrCoreTest {
     }
 
     @Test
+    fun streamedVideoReusesSpaceAfterEachPiece() {
+        val processor = SabrUmpProcessor(maxCollectedSegmentSize = 4, maxPendingMediaBytes = 12, streamVideo = true)
+        processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 12)))
+        repeat(3) { index ->
+            val bytes = ByteArray(4) { (index * 4 + it).toByte() }
+            processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(1) + bytes))
+            if (index < 2) {
+                assertContentEquals(bytes, processor.partialSegment { index * 4 }?.data)
+            } else {
+                assertNull(processor.partialSegment { 8 })
+                val end = processor.feed(umpPart(UmpPartType.MEDIA_END, byteArrayOf(1))).single() as SabrEvent.Segment
+                assertContentEquals(bytes, end.segment.data)
+            }
+        }
+        processor.finish()
+        assertEquals(0, processor.retainedMediaBufferCount)
+    }
+
+    @Test
+    fun interleavedVideoBuffersNeverGrowPastTheirDeclaredLengths() {
+        val processor = SabrUmpProcessor(maxPendingMediaBytes = 16_384, streamVideo = true)
+        for (id in 1..2) {
+            processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(headerId = id, contentLength = 6_144)))
+            processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(id.toByte()) + ByteArray(4_096)))
+        }
+        for (id in 1..2) {
+            processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(id.toByte()) + ByteArray(2_048)))
+        }
+        for (id in 1..2) {
+            val end = processor.feed(umpPart(UmpPartType.MEDIA_END, byteArrayOf(id.toByte()))).single() as SabrEvent.Segment
+            assertEquals(6_144, end.segment.data.size)
+        }
+        processor.finish()
+    }
+
+    @Test
+    fun streamedBytesCountTowardTheResponseLimitEvenAfterRelease() {
+        val processor = SabrUmpProcessor(maxResponseMediaBytes = 5, streamVideo = true)
+        val start =
+            umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 3)) +
+                umpPart(UmpPartType.MEDIA, byteArrayOf(1, 1, 2))
+        val end = umpPart(UmpPartType.MEDIA, byteArrayOf(1, 3)) + umpPart(UmpPartType.MEDIA_END, byteArrayOf(1))
+        processor.feed(start)
+        assertEquals(2, processor.partialSegment { 0 }?.data?.size)
+        processor.feed(end)
+        processor.feed(start)
+        assertEquals(2, processor.partialSegment { 0 }?.data?.size)
+        assertFailsWith<SabrProtocolException> { processor.feed(end) }
+    }
+
+    @Test
+    fun streamedVideoStillBoundsBufferedBytesAndDeclaredLength() {
+        fun processor() = SabrUmpProcessor(maxCollectedSegmentSize = 4, maxPendingMediaBytes = 12, streamVideo = true)
+        for (header in listOf(mediaHeader(contentLength = 13), mediaHeader(contentLength = 5, isInit = true))) {
+            assertFailsWith<SabrProtocolException> { processor().feed(umpPart(UmpPartType.MEDIA_HEADER, header)) }
+        }
+        val processor = processor()
+        processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 8)))
+        processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(1, 2, 3, 4, 5)))
+        assertNull(processor.partialSegment { null })
+        assertFailsWith<SabrProtocolException> { processor.feed(umpPart(UmpPartType.MEDIA, byteArrayOf(1, 6))) }
+    }
+
+    @Test
     fun partialSegmentStaysWithinTheMemoryLimit() {
         val processor = SabrUmpProcessor(maxCollectedSegmentSize = 100, maxPendingMediaBytes = 100)
         processor.feed(umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(contentLength = 60)))

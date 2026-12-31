@@ -261,6 +261,7 @@ private class SabrMediaStream(
                 },
                 shouldDiscardMedia = { header -> !header.isInitSegment && isAlreadyEmitted(header.sequenceNumber) },
                 maxResponseMediaBytes = MAX_RESPONSE_MEDIA_BYTES,
+                streamVideo = partialSegments && mediaType == SabrMediaType.VIDEO,
             )
 
         private fun hasReachedFinalSequence(): Boolean =
@@ -864,18 +865,21 @@ private class SabrMediaStream(
                     throw SabrProtocolException("SABR first media segment does not cover the requested start")
                 }
             }
-            scope.send(segment.withoutFirst(sentBytesOf(segment.header)).toChunk(offset = partialBytesSent))
+            // Streamed video keeps only its unsent suffix. A retried response can also include a replayed prefix.
+            val size = if (segment.header.contentLength > 0) segment.header.contentLength.toInt() else segment.data.size
+            val released = size - segment.data.size
+            scope.send(segment.withoutFirst(sentBytesOf(segment.header) - released).toChunk(offset = partialBytesSent))
             partialHeader = null
             partialBytesSent = 0
             if (firstSequenceNumber == null) firstSequenceNumber = segment.header.sequenceNumber
             lastSequenceNumber = segment.header.sequenceNumber
             playerTimeMs = maxOf(playerTimeMs, segment.header.checkedEndTimeMs())
-            cumulativeMediaBytes += segment.data.size
-            cumulativeStreamBytes += segment.data.size
+            cumulativeMediaBytes += size
+            cumulativeStreamBytes += size
             cumulativeSegmentCount++
             if (state.firstNewSegmentHeader == null) state.firstNewSegmentHeader = segment.header
             state.lastNewSegmentHeader = segment.header
-            state.newSegmentsBytes += segment.data.size
+            state.newSegmentsBytes += size
             state.newSegmentCount++
         }
 

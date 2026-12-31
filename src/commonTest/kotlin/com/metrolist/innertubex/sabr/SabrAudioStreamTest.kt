@@ -1298,6 +1298,48 @@ class SabrAudioStreamTest {
         }
 
     @Test
+    fun partialVideoResumesAfterAReplayedPrefixAndKeepsByteOffsets() =
+        runBlocking {
+            val chunks = mutableListOf<SabrChunk>()
+            val prefix =
+                umpPart(UmpPartType.FORMAT_INITIALIZATION_METADATA, initialization(1, itag = 248, lastModified = 300)) +
+                    mediaSegment(headerId = 1, itag = 248, lastModified = 300, isInit = true, data = byteArrayOf(1, 2))
+            val header = umpPart(UmpPartType.MEDIA_HEADER, mediaHeader(2, false, 1, 5, itag = 248, lastModified = 300, startRange = 2))
+            val client =
+                steppedClient(
+                    steppedBody(
+                        { prefix + header + media(2, 3, 4) },
+                        {
+                            chunks.awaitSize(2)
+                            throw IOException("dropped inside video")
+                        },
+                    ),
+                    steppedBody(
+                        { header + media(2, 3) },
+                        { media(2, 4, 5, 6) },
+                        {
+                            chunks.awaitSize(3)
+                            media(2, 7) + mediaEnd(2)
+                        },
+                    ),
+                )
+            val bootstrap =
+                bootstrap().copy(
+                    selectedVideoFormat = SabrFormatId(248, 300),
+                    selectedVideoWidth = 3840,
+                    selectedVideoHeight = 2160,
+                    selectedVideoContentLengthBytes = 7,
+                    selectedVideoMimeType = "video/webm",
+                )
+            client.use {
+                SabrVideoStream(it, bootstrap, requestRetryDelay = {}).chunks(partialSegments = true).collect(chunks::add)
+            }
+            assertEquals(listOf(0L, 2L, 4L, 6L), chunks.map { it.startRange })
+            assertEquals((1..7).map(Int::toByte), chunks.flatMap { it.data.toList() })
+            assertEquals(listOf(true, false, false, true), chunks.map { it.isSegmentEnd })
+        }
+
+    @Test
     fun videoStreamEmitsOnlySelectedVideoSegments() =
         runBlocking {
             val response =
