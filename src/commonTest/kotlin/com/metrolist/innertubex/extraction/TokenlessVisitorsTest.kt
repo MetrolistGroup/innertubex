@@ -349,7 +349,7 @@ class TokenlessVisitorsTest {
 
     private fun visitors(vararg fetched: String?): TokenlessVisitors {
         val remaining = fetched.toMutableList()
-        return TokenlessVisitors { remaining.removeFirst() }
+        return TokenlessVisitors { remaining.removeAt(0) }
     }
 
     private class PlayerRequest(
