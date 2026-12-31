@@ -93,7 +93,8 @@ internal fun hlsUri(
     localFixture: Boolean,
 ): String {
     check(relative.length in 1..8192 && !relative.contains('\\')) { "Invalid HLS endpoint" }
-    val url = URI(base).resolve(relative).toString()
+    // URI.resolve drops the last path segment for a query-only reference.
+    val url = if (relative.startsWith('?')) base.substringBefore('?') + relative else URI(base).resolve(relative).toString()
     check(allowedHls(url, localFixture)) { "Invalid HLS endpoint" }
     return url
 }

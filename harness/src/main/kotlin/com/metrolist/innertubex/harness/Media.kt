@@ -21,7 +21,9 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.Url
 import io.ktor.http.takeFrom
+import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
@@ -69,23 +71,26 @@ internal fun allowedMedia(url: String): Boolean =
     }.getOrDefault(false)
 
 /** Follow media GETs at the Ktor layer so relative HLS references see the final response URL. */
+@OptIn(InternalAPI::class)
 internal fun HttpClient.followMediaRedirects() {
     plugin(HttpSend).intercept { request ->
         var call = execute(request)
         if (request.method != HttpMethod.Get || !allowedHls(call.request.url.toString())) return@intercept call
-        repeat(5) {
-            if (call.response.status.value !in REDIRECTS) return@intercept call
-            val location = call.response.headers[HttpHeaders.Location] ?: return@intercept call
+        var redirects = 0
+        while (call.response.status.value in REDIRECTS) {
+            val location = call.response.headers[HttpHeaders.Location] ?: break
+            call.cancel()
+            check(redirects < 5) { "Media exceeded the redirect limit" }
             val target = hlsUri(call.request.url.toString(), location, localFixture = false)
-            val next = HttpRequestBuilder().takeFrom(request)
+            val next = HttpRequestBuilder().takeFromWithExecutionContext(request)
             next.url.takeFrom(Url(target))
             next.headers.clear()
             for (name in listOf(HttpHeaders.Range, HttpHeaders.AcceptEncoding, HttpHeaders.UserAgent)) {
                 request.headers[name]?.let { next.header(name, it) }
             }
+            redirects++
             call = execute(next)
         }
-        check(call.response.status.value !in REDIRECTS) { "Media exceeded the redirect limit" }
         call
     }
 }
