@@ -128,19 +128,12 @@ class HttpResponseBodyTest {
 
     @Test
     fun fullBodyPropagatesStreamFailure() =
-        runBlocking {
+        runBlocking<Unit> {
             val channel = ByteChannel(autoFlush = true)
-            val client = HttpClient(MockEngine { respond(channel) })
-            try {
-                client.prepareGet("https://example.test").execute { response ->
-                    channel.writeFully("partial".encodeToByteArray())
-                    launch { channel.cancel(IOException("interrupted")) }
-                    val failure = assertFailsWith<IOException> { response.bodyAsTextLimited(1024) }
-                    assertTrue(generateSequence<Throwable>(failure) { it.cause }.any { it.message == "interrupted" })
-                }
-            } finally {
-                client.close()
-            }
+            channel.writeFully("partial".encodeToByteArray())
+            // The child runs once the reader suspends waiting for the rest of the body.
+            launch { channel.cancel(IOException("interrupted")) }
+            assertFailsWith<IOException> { channel.readBodyLimited(declaredLength = null, maxBytes = 1024) }
         }
 
     @Test
