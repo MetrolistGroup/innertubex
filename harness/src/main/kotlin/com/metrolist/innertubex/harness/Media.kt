@@ -11,11 +11,16 @@ import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.SabrAudioStream
 import com.metrolist.innertubex.sabr.SabrChunk
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.Url
+import io.ktor.http.takeFrom
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -63,26 +68,29 @@ internal fun allowedMedia(url: String): Boolean =
             value.encodedPath == "/videoplayback"
     }.getOrDefault(false)
 
-/** Follow CDN redirects for media GETs only. SABR handles its own redirects inside the protocol. */
-internal object MediaRedirects : okhttp3.Interceptor {
-    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
-        var request = chain.request()
-        if (request.method != "GET" || !allowedHls(request.url.toString())) return chain.proceed(request)
-        repeat(6) {
-            val response = chain.proceed(request)
-            val target = response.header("Location")?.let(request.url::resolve)
-            if (!response.isRedirect || target == null || !allowedHls(target.toString())) return response
-            response.close()
-            // Account headers belong to the initial endpoint only.
-            val next = okhttp3.Request.Builder().url(target)
-            for (name in listOf("Range", "Accept-Encoding", "User-Agent")) {
-                request.header(name)?.let { next.header(name, it) }
+/** Follow media GETs at the Ktor layer so relative HLS references see the final response URL. */
+internal fun HttpClient.followMediaRedirects() {
+    plugin(HttpSend).intercept { request ->
+        var call = execute(request)
+        if (request.method != HttpMethod.Get || !allowedHls(call.request.url.toString())) return@intercept call
+        repeat(5) {
+            if (call.response.status.value !in REDIRECTS) return@intercept call
+            val location = call.response.headers[HttpHeaders.Location] ?: return@intercept call
+            val target = hlsUri(call.request.url.toString(), location, localFixture = false)
+            val next = HttpRequestBuilder().takeFrom(request)
+            next.url.takeFrom(Url(target))
+            next.headers.clear()
+            for (name in listOf(HttpHeaders.Range, HttpHeaders.AcceptEncoding, HttpHeaders.UserAgent)) {
+                request.headers[name]?.let { next.header(name, it) }
             }
-            request = next.build()
+            call = execute(next)
         }
-        throw java.io.IOException("Media exceeded the redirect limit")
+        check(call.response.status.value !in REDIRECTS) { "Media exceeded the redirect limit" }
+        call
     }
 }
+
+private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
 private fun ms(start: Long): Long = (System.nanoTime() - start) / 1_000_000
 

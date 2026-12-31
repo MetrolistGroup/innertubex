@@ -10,11 +10,14 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
@@ -24,7 +27,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody
 import okio.Buffer
@@ -440,53 +442,36 @@ class HarnessTest {
             }
         }
 
-    @Test fun onlyMediaGetsFollowCdnRedirectsAndKeepRange() {
-        val seen = mutableListOf<Request>()
-        var location = "https://b.googlevideo.com/videoplayback/segment"
-        val client =
-            OkHttpClient
-                .Builder()
-                .followRedirects(false)
-                .addInterceptor(MediaRedirects)
-                .addInterceptor { chain ->
-                    val request = chain.request()
-                    seen += request
-                    Response
-                        .Builder()
-                        .request(request)
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(if (seen.size == 1) 302 else 200)
-                        .message("test")
-                        .header("Location", location)
-                        .build()
-                }.build()
-        val media =
-            Request
-                .Builder()
-                .url("https://a.googlevideo.com/videoplayback/segment")
-                .header("Range", "bytes=0-99")
-                .header("Authorization", "test")
-                .header("Cookie", "test")
-                .build()
-        client.newCall(media).execute().use { assertEquals(200, it.code) }
-        assertEquals(2, seen.size)
-        assertEquals("bytes=0-99", seen.last().header("Range"))
-        assertEquals(null, seen.last().header("Authorization"))
-        assertEquals(null, seen.last().header("Cookie"))
-        seen.clear()
-        val post =
-            media
-                .newBuilder()
-                .url("https://a.googlevideo.com/videoplayback")
-                .post(byteArrayOf().toRequestBody())
-                .build()
-        client.newCall(post).execute().use { assertEquals(302, it.code) }
-        assertEquals(1, seen.size)
-        seen.clear()
-        location = "https://other.test/videoplayback/segment"
-        client.newCall(media).execute().use { assertEquals(302, it.code) }
-        assertEquals(1, seen.size)
-    }
+    @Test fun onlyMediaGetsFollowCdnRedirectsAndKeepRange() =
+        runBlocking<Unit> {
+            val url = "https://a.googlevideo.com/videoplayback/segment"
+            var location = "https://b.googlevideo.com/videoplayback/segment"
+            val engine =
+                MockEngine { request ->
+                    if (request.url.host == "a.googlevideo.com") {
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                    } else {
+                        assertEquals("b.googlevideo.com", request.url.host)
+                        assertEquals("bytes=0-99", request.headers[HttpHeaders.Range])
+                        assertEquals(null, request.headers[HttpHeaders.Authorization])
+                        assertEquals(null, request.headers[HttpHeaders.Cookie])
+                        respond("ok")
+                    }
+                }
+            HttpClient(engine) { followRedirects = false }.use { http ->
+                http.followMediaRedirects()
+                val response =
+                    http.get(url) {
+                        header(HttpHeaders.Range, "bytes=0-99")
+                        header(HttpHeaders.Authorization, "test")
+                        header(HttpHeaders.Cookie, "test")
+                    }
+                assertEquals("ok", response.bodyAsText())
+                assertEquals(HttpStatusCode.Found, http.post(url).status)
+                location = "https://other.test/videoplayback/segment"
+                assertFailsWith<IllegalStateException> { http.get(url) }
+            }
+        }
 
     @Test fun youtubeMediaHosts() {
         assertTrue(allowedMedia("https://a.googlevideo.com/videoplayback"))

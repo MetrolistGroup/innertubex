@@ -460,6 +460,35 @@ https://a.googlevideo.com/videoplayback/two
             }
         }
 
+    @Test fun redirectedPlaylistsResolveRelativeUrlsAtTheFinalLocation() =
+        runBlocking {
+            val source = stream("https://a.googlevideo.com/manifest/old/master?old=1", 0, "application/x-mpegURL")
+            val engine =
+                MockEngine { request ->
+                    when (request.url.toString()) {
+                        source.audioUrl ->
+                            respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, "/manifest/new/master"))
+                        "https://a.googlevideo.com/manifest/new/master" ->
+                            respond("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\naudio")
+                        "https://a.googlevideo.com/manifest/new/audio" ->
+                            respond(
+                                "",
+                                HttpStatusCode.Found,
+                                headersOf(HttpHeaders.Location, "https://b.googlevideo.com/manifest/live/list"),
+                            )
+                        "https://b.googlevideo.com/manifest/live/list" ->
+                            respond("#EXTM3U\n#EXTINF:5,\nsegment\n#EXT-X-ENDLIST")
+                        else -> error("Unexpected playlist request")
+                    }
+                }
+            HttpClient(engine) { followRedirects = false }.use { http ->
+                http.followMediaRedirects()
+                val session = HlsSession(http, source, MediaBudget(10_000))
+                val playlist = session.load()
+                assertEquals("https://b.googlevideo.com/manifest/live/segment", playlist.parts.single().uri)
+            }
+        }
+
     @Test fun replayPlaylistsAllowOneMiBAndRejectTheNextByte() =
         runBlocking {
             val source = stream("http://127.0.0.1:8877/fixture/master", 0, "application/x-mpegURL")

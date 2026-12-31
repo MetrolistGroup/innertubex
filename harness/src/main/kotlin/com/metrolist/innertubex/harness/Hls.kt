@@ -265,17 +265,18 @@ internal class HlsSession(
     private var firstStart = 0L
     private var last: HlsList? = null
 
-    private suspend fun load(): HlsList {
+    internal suspend fun load(): HlsList {
         if (selected == null) {
-            val root = fetch(stream.audioUrl, limit = MAX_PLAYLIST_BYTES).decodeToString()
-            val choice = hlsSelection(root, stream.audioUrl, localFixture, stream.bitrate, quality)
+            val (base, body) = fetch(stream.audioUrl, limit = MAX_PLAYLIST_BYTES)
+            val root = body.decodeToString()
+            val choice = hlsSelection(root, base, localFixture, stream.bitrate, quality)
             selected = choice?.first ?: stream.audioUrl
             representation = choice?.second ?: "MEDIA_0"
-            last = if (selected == stream.audioUrl) parseHls(root, stream.audioUrl, localFixture) else null
+            last = if (selected == stream.audioUrl) parseHls(root, base, localFixture) else null
         }
         last?.takeIf { it.end }?.let { return it }
-        val url = checkNotNull(selected)
-        val playlist = parseHls(fetch(url, limit = MAX_PLAYLIST_BYTES).decodeToString(), url, localFixture)
+        val (base, body) = fetch(checkNotNull(selected), limit = MAX_PLAYLIST_BYTES)
+        val playlist = parseHls(body.decodeToString(), base, localFixture)
         last?.let { previous ->
             val skipped = playlist.sequence - previous.sequence
             check(skipped in 0..previous.parts.size.toLong()) { "HLS window advanced without timebase" }
@@ -289,7 +290,7 @@ internal class HlsSession(
         url: String,
         range: String? = null,
         limit: Int = 8_388_608,
-    ): ByteArray {
+    ): Pair<String, ByteArray> {
         check(allowedHls(url, localFixture)) { "Invalid HLS endpoint" }
         return http
             .prepareGet(url) {
@@ -324,7 +325,8 @@ internal class HlsSession(
                     val expected = range.substringAfter('-').toLong() - range.substringAfter('=').substringBefore('-').toLong() + 1
                     check(data.size().toLong() == expected) { "Incomplete range" }
                 }
-                data.toByteArray()
+                val effectiveUrl = response.call.request.url
+                effectiveUrl.toString() to data.toByteArray()
             }
     }
 
@@ -394,13 +396,13 @@ internal class HlsSession(
                         if (firstStart + item.start >= target + duration + 2000) break
                         if (item.discontinuity != part.discontinuity) break
                         if (item.map != null && (item.map to item.mapRange) != previousMap) {
-                            decoder.outputStream.write(fetch(item.map, item.mapRange))
+                            decoder.outputStream.write(fetch(item.map, item.mapRange).second)
                             previousMap = item.map to item.mapRange
                         }
-                        val encrypted = fetch(item.uri, item.range)
+                        val encrypted = fetch(item.uri, item.range).second
                         val content =
                             if (item.key != null) {
-                                val key = fetch(item.key, limit = 16)
+                                val key = fetch(item.key, limit = 16).second
                                 check(key.size == 16) { "Invalid HLS key" }
                                 val iv =
                                     item.iv
