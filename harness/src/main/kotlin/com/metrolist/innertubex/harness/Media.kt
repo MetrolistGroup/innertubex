@@ -11,12 +11,19 @@ import com.metrolist.innertubex.sabr.ExperimentalSabrApi
 import com.metrolist.innertubex.sabr.SabrAudioStream
 import com.metrolist.innertubex.sabr.SabrChunk
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpSend
+import io.ktor.client.plugins.plugin
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
 import io.ktor.http.Url
+import io.ktor.http.takeFrom
+import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collect
@@ -34,8 +41,11 @@ internal fun matchesProfile(
         requested in AUTOMATIC_SELECTIONS &&
             (
                 PlaybackClientCatalog.automaticManifests +
-                    // Extraction can additionally select legacy normal audio after obtaining visitor data.
-                    listOfNotNull(PlaybackClientCatalog.find("VISIONOS_0_1")?.manifest)
+                    // The extractor can also select legacy audio or fall back to the embedded player.
+                    listOfNotNull(
+                        PlaybackClientCatalog.findManifest("VISIONOS_0_1"),
+                        PlaybackClientCatalog.findManifest("WEB_EMBEDDED_PLAYER"),
+                    )
             ).any {
                 stream.profileId in PlaybackClientCatalog.profileIds(it, stream.profileId.endsWith("__po"))
             }
@@ -60,21 +70,32 @@ internal fun allowedMedia(url: String): Boolean =
             value.encodedPath == "/videoplayback"
     }.getOrDefault(false)
 
-/** Follows CDN redirects between media endpoints only, as every app media reader does; other requests keep no-redirect. */
-internal object MediaRedirects : okhttp3.Interceptor {
-    override fun intercept(chain: okhttp3.Interceptor.Chain): okhttp3.Response {
-        var request = chain.request()
-        if (!allowedMedia(request.url.toString())) return chain.proceed(request)
-        repeat(6) {
-            val response = chain.proceed(request)
-            val target = response.header("Location")?.let(request.url::resolve)
-            if (!response.isRedirect || target == null || !allowedMedia(target.toString())) return response
-            response.close()
-            request = request.newBuilder().url(target).build()
+/** Follow media GETs at the Ktor layer so relative HLS references see the final response URL. */
+@OptIn(InternalAPI::class)
+internal fun HttpClient.followMediaRedirects() {
+    plugin(HttpSend).intercept { request ->
+        var call = execute(request)
+        if (request.method != HttpMethod.Get || !allowedHls(call.request.url.toString())) return@intercept call
+        var redirects = 0
+        while (call.response.status.value in REDIRECTS) {
+            val location = call.response.headers[HttpHeaders.Location] ?: break
+            call.cancel()
+            check(redirects < 5) { "Media exceeded the redirect limit" }
+            val target = hlsUri(call.request.url.toString(), location, localFixture = false)
+            val next = HttpRequestBuilder().takeFromWithExecutionContext(request)
+            next.url.takeFrom(Url(target))
+            next.headers.clear()
+            for (name in listOf(HttpHeaders.Range, HttpHeaders.AcceptEncoding, HttpHeaders.UserAgent)) {
+                request.headers[name]?.let { next.header(name, it) }
+            }
+            redirects++
+            call = execute(next)
         }
-        throw java.io.IOException("Media exceeded the redirect limit")
+        call
     }
 }
+
+private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
 private fun ms(start: Long): Long = (System.nanoTime() - start) / 1_000_000
 

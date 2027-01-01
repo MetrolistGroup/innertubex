@@ -70,8 +70,9 @@ internal class UmpReader(
     /**
      * Parses UMP parts from `chunk[offset, offset + length)`, streaming parts of [streamPartType]
      * directly from input chunks without staging their full payload in [buffer].
+     * Inlining avoids allocating callbacks and boxing slice offsets on each network read.
      */
-    internal fun feedStreaming(
+    internal inline fun feedStreaming(
         chunk: ByteArray,
         offset: Int,
         length: Int,

@@ -112,6 +112,30 @@ class PerformanceOptimizationTest {
     }
 
     @Test
+    fun playerJsonScannerRecognizesEscapedKeysOnlyInTheirExpectedObjects() {
+        assertEquals(
+            PlayerJsonInspection.DRM_DETECTED,
+            PlayerResponseJsonScanner.inspect(
+                """{"streaming\u0044ata":{"adaptive\u0046ormats":[{"widev\u0069ne":true}]}}""",
+            ),
+        )
+        assertEquals(
+            PlayerJsonInspection.CLEAN,
+            PlayerResponseJsonScanner.inspect(
+                """{"streamingData":{"formats":[{"widevine":true,"widev\u0069ne":false,"WIDEVINE":true,"extra":{"widevine":true}}]}}""",
+            ),
+        )
+    }
+
+    @Test
+    fun playerJsonScannerCountsKeysInIgnoredObjectsAgainstTheEntryLimit() {
+        // Two containers, the outer key, 32,767 inner keys and 32,766 commas.
+        val entries = """"k":0,""".repeat(32_766)
+        assertEquals(PlayerJsonInspection.CLEAN, PlayerResponseJsonScanner.inspect("""{"extra":{$entries"k":0}}"""))
+        assertEquals(PlayerJsonInspection.UNBOUNDED, PlayerResponseJsonScanner.inspect("""{"extra":{$entries"k":0,"k":0}}"""))
+    }
+
+    @Test
     fun sabrUmpProcessorStreamsSelectedMediaAndSkipsUnselectedAcrossOneByteChunksAndResets() {
         val headerSelected =
             ProtoWriter()

@@ -19,6 +19,7 @@ import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
 import kotlinx.serialization.json.JsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -106,6 +107,52 @@ class HttpResponseBodyTest {
                     }
                 } finally {
                     client.close()
+                }
+            }
+        }
+
+    @Test
+    fun fullBodyDecodesUtf8AcrossSegmentsAtExactLimit() =
+        runBlocking {
+            val text = "a".repeat(8191) + "\u20ac" + "b".repeat(8192)
+            val bytes = text.encodeToByteArray()
+            val client = HttpClient(MockEngine { respond(ByteReadChannel(bytes)) })
+            try {
+                client.prepareGet("https://example.test").execute { response ->
+                    assertEquals(text, response.bodyAsTextLimited(bytes.size))
+                }
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun fullBodyPropagatesStreamFailure() =
+        runBlocking<Unit> {
+            val channel = ByteChannel(autoFlush = true)
+            channel.writeFully("partial".encodeToByteArray())
+            // The child runs once the reader suspends waiting for the rest of the body.
+            launch { channel.cancel(IOException("interrupted")) }
+            assertFailsWith<IOException> { channel.readBodyLimited(declaredLength = null, maxBytes = 1024) }
+        }
+
+    @Test
+    fun fullBodyRejectsAnAlreadyFailedChannel() =
+        runBlocking<Unit> {
+            val channel = ByteChannel()
+            channel.cancel(IOException("interrupted"))
+            assertFailsWith<IOException> { channel.readBodyLimited(declaredLength = null, maxBytes = 1024) }
+        }
+
+    @Test
+    fun rejectedPrefixCannotBecomeASuccessfulPartialBody() =
+        runBlocking<Unit> {
+            val channel = ByteChannel(autoFlush = true)
+            channel.writeFully(ByteArray(32 * 1024))
+            assertFailsWith<IOException> {
+                channel.readPrefixLimited(64 * 1024) {
+                    channel.cancel(IOException("interrupted"))
+                    false
                 }
             }
         }

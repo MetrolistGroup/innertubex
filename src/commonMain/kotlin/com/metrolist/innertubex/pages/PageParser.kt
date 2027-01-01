@@ -193,11 +193,12 @@ internal object PageParser {
                     add(song)
                 }
             }
+        val tabs = root.findObjects("tabRenderer")
         return WatchQueue(
             items = ItemsPage(songs, cursor(continuationIn(panel), root)),
             currentIndex = currentIndex,
-            lyricsBrowseId = tabBrowseId(root, "MPLY"),
-            relatedBrowseId = tabBrowseId(root, "MPTR"),
+            lyricsBrowseId = tabBrowseId(tabs, "MPLY"),
+            relatedBrowseId = tabBrowseId(tabs, "MPTR"),
         )
     }
 
@@ -222,10 +223,10 @@ internal object PageParser {
 
     // Songs without lyrics still get a lyrics tab, marked unselectable.
     private fun tabBrowseId(
-        root: JsonObject,
+        tabs: List<JsonObject>,
         prefix: String,
     ): String? =
-        root.findObjects("tabRenderer").firstNotNullOfOrNull { tab ->
+        tabs.firstNotNullOfOrNull { tab ->
             tab.o("endpoint").browseId()?.takeIf { it.startsWith(prefix) && tab["unselectable"]?.bool() != true }
         }
 
@@ -265,7 +266,7 @@ internal object PageParser {
         val moreEndpoint =
             header?.findObject("moreContentButton")?.findObject("navigationEndpoint")
                 ?: renderer.o("bottomEndpoint")
-                ?: titleElement.runs().firstOrNull()?.o("navigationEndpoint")
+                ?: titleElement.firstRunEndpoint()
         val more = moreEndpoint.browseId()?.let { BrowseLink(it, title.orEmpty(), params = moreEndpoint.browseParams()) }
         val contents = (renderer["contents"] ?: renderer["items"]).arr().orEmpty()
         val items = contents.mapNotNull { item(it.obj()) }
@@ -317,28 +318,27 @@ internal object PageParser {
         renderer: JsonObject,
         queue: Boolean = false,
     ): YTItem? {
-        val columns =
-            renderer["flexColumns"]
-                .arr()
-                ?.map {
-                    it.obj()?.o("musicResponsiveListItemFlexColumnRenderer")?.get("text")
-                }.orEmpty()
-        val titleElement = columns.firstOrNull() ?: renderer["title"]
+        val columns = renderer["flexColumns"].arr().orEmpty()
+        val titleElement = columns.firstOrNull().columnText() ?: renderer["title"]
         val title = titleElement.text() ?: return null
-        val titleEndpoint = titleElement.runs().firstOrNull()?.o("navigationEndpoint")
+        val titleEndpoint = titleElement.firstRunEndpoint()
         val endpoint = renderer.o("navigationEndpoint") ?: renderer.o("onTap") ?: titleEndpoint
         val playEndpoint =
             (renderer["overlay"] ?: renderer["thumbnailOverlay"]).findObject("playNavigationEndpoint")
         val metadataRuns =
             if (columns.size > 1) {
-                columns.drop(1).flatMapIndexed { index, column -> (if (index > 0) listOf(SEPARATOR) else emptyList()) + column.runs() }
+                buildList {
+                    for (index in 1 until columns.size) {
+                        if (index > 1) add(SEPARATOR)
+                        columns[index].columnText().rawRuns()?.mapNotNullTo(this) { it.obj() }
+                    }
+                }
             } else {
                 renderer["longBylineText"].runs().ifEmpty { renderer["shortBylineText"].runs() }.ifEmpty { renderer["subtitle"].runs() }
             }
         val thumbnail = thumbnailOf(renderer)
         val browseId = endpoint.browseId()
         val pageType = endpoint.pageType()
-        val musicVideoType = listOf(endpoint, titleEndpoint, playEndpoint).firstNotNullOfOrNull { it.findString("musicVideoType") }
         val videoId =
             renderer.s("videoId")
                 ?: renderer.o("playlistItemData").s("videoId")
@@ -347,6 +347,10 @@ internal object PageParser {
                 ?: playEndpoint.watch().s("videoId")
 
         if (videoId != null && (queue || !browseId.isAlbum(pageType))) {
+            val musicVideoType =
+                endpoint.findString("musicVideoType")
+                    ?: titleEndpoint?.takeUnless { it === endpoint }?.findString("musicVideoType")
+                    ?: playEndpoint.findString("musicVideoType")
             val meta = metadata(metadataRuns, artistFallback = true)
             val duration = renderer["lengthText"].text()?.let(::parseClock) ?: meta.duration ?: fixedColumnDuration(renderer)
             val setVideoId =
@@ -379,7 +383,7 @@ internal object PageParser {
 
         browseId ?: return null
         val meta = metadata(metadataRuns)
-        val subtitle = metadataRuns.joinToString("") { it.s("text").orEmpty() }.takeIf(String::isNotBlank)
+        val subtitle = metadataRuns.runText().takeIf(String::isNotBlank)
         return when {
             browseId.isEpisode(pageType) -> {
                 EpisodeItem(browseId.removePrefix("MPED"), title, thumbnail, meta.podcast ?: meta.artists.firstOrNull(), meta.podcast?.id)
@@ -472,7 +476,7 @@ internal object PageParser {
         var podcast: ArtistRef? = null
         var year: Int? = null
         var duration: Int? = null
-        val unlinked = mutableListOf<String>()
+        var fallbackArtist: String? = null
         for (part in splitBySeparator(runs)) {
             var linked = false
             for (run in part) {
@@ -489,16 +493,17 @@ internal object PageParser {
                 linked = true
             }
             if (linked) continue
-            val text = part.joinToString("") { it.s("text").orEmpty() }.trim()
+            val text = part.runText().trim()
+            if (text.isEmpty()) continue
+            val seconds = parseClock(text)
             when {
-                text.isEmpty() -> Unit
-                parseClock(text) != null -> duration = duration ?: parseClock(text)
+                seconds != null -> duration = duration ?: seconds
                 YEAR.matches(text) -> year = year ?: text.toInt()
-                else -> unlinked += text
+                artistFallback && fallbackArtist == null -> fallbackArtist = text
             }
         }
         // Can pick up a type label like "Song" in unfiltered search rows.
-        if (artistFallback && artists.isEmpty()) unlinked.firstOrNull()?.let { artists += ArtistRef(it, null) }
+        if (artists.isEmpty() && fallbackArtist != null) artists += ArtistRef(fallbackArtist, null)
         return Metadata(artists, album, podcast, year, duration)
     }
 
@@ -579,8 +584,10 @@ internal object PageParser {
             .obj()
             .s("url")
 
+    private val BADGE_KEYS = listOf("badges", "subtitleBadges", "subtitleBadge")
+
     private fun hasExplicitBadge(renderer: JsonObject): Boolean =
-        listOf("badges", "subtitleBadges", "subtitleBadge").any { key ->
+        BADGE_KEYS.any { key ->
             renderer[key].findString("iconType") { it == "MUSIC_EXPLICIT_BADGE" } != null
         }
 
@@ -594,17 +601,21 @@ internal object PageParser {
 
     private fun JsonElement.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
 
-    private fun JsonElement?.runs(): List<JsonObject> =
-        obj()
-            ?.get("runs")
-            .arr()
-            ?.mapNotNull { it.obj() }
-            .orEmpty()
+    private fun JsonElement?.columnText(): JsonElement? = o("musicResponsiveListItemFlexColumnRenderer")?.get("text")
+
+    private fun JsonElement?.rawRuns(): JsonArray? = obj()?.get("runs").arr()
+
+    private fun JsonElement?.firstRunEndpoint(): JsonObject? = rawRuns()?.firstNotNullOfOrNull { it.obj() }?.o("navigationEndpoint")
+
+    private fun JsonElement?.runs(): List<JsonObject> = rawRuns()?.mapNotNull { it.obj() }.orEmpty()
+
+    private fun List<JsonElement>.runText(): String =
+        if (size == 1) first().s("text").orEmpty() else joinToString("") { it.s("text").orEmpty() }
 
     private fun JsonElement?.text(): String? {
         val element = obj() ?: return null
         element.s("simpleText")?.let { return it.takeIf(String::isNotBlank) }
-        return element["runs"].arr()?.joinToString("") { it.s("text").orEmpty() }?.takeIf(String::isNotBlank)
+        return element.rawRuns()?.runText()?.takeIf(String::isNotBlank)
     }
 
     private fun JsonObject?.watch(): JsonObject? = o("watchEndpoint")

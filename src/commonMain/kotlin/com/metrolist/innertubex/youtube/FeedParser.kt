@@ -27,12 +27,17 @@ internal object FeedParser {
             "searchPyvRenderer",
         )
 
-    fun parse(root: JsonElement?): FeedPage {
+    fun parse(root: JsonElement?): FeedPage = parse(root, includeChips = true)
+
+    private fun parse(
+        root: JsonElement?,
+        includeChips: Boolean,
+    ): FeedPage {
         val items = LinkedHashMap<String, FeedItem>()
         var continuation: String? = null
 
         fun add(item: FeedItem?) {
-            if (item != null && item.key !in items) items[item.key] = item
+            if (item != null) items.getOrPut(item.key) { item }
         }
         root.walk { key, value ->
             when (key) {
@@ -81,7 +86,7 @@ internal object FeedParser {
             }
         }
         // A header with nothing under it means every item below it was a Short.
-        return FeedPage(items.values.toList().withoutEmptyHeaders(), continuation, chips(root))
+        return FeedPage(items.values.toList().withoutEmptyHeaders(), continuation, if (includeChips) chips(root) else emptyList())
     }
 
     /** Keeps the rows of a channel's home tab apart, which [parse] would flatten into one list. */
@@ -98,28 +103,21 @@ internal object FeedParser {
                 }
 
                 "shelfRenderer" -> {
-                    false.also {
-                        val title = value.text("title")
-                        val items = parse(value.at("content")).items
-                        val target = value.at("endpoint")
-                        if (title != null && items.isNotEmpty()) {
-                            shelves +=
-                                Shelf(
-                                    title = title,
-                                    items = items,
-                                    playlistId =
-                                        target.string("browseEndpoint", "browseId")?.takeIf { it.startsWith("VL") }?.removePrefix("VL")
-                                            ?: target
-                                                .string(
-                                                    "commandMetadata",
-                                                    "webCommandMetadata",
-                                                    "url",
-                                                )?.substringAfter("playlist?list=", "")
-                                                ?.ifEmpty { null },
-                                    leadsToVideos = "/videos" in target.string("commandMetadata", "webCommandMetadata", "url").orEmpty(),
-                                )
-                        }
-                    }
+                    val title = value.text("title") ?: return@walk false
+                    val items = parse(value.at("content"), includeChips = false).items
+                    if (items.isEmpty()) return@walk false
+                    val target = value.at("endpoint")
+                    val url = target.string("commandMetadata", "webCommandMetadata", "url")
+                    shelves +=
+                        Shelf(
+                            title = title,
+                            items = items,
+                            playlistId =
+                                target.string("browseEndpoint", "browseId")?.takeIf { it.startsWith("VL") }?.removePrefix("VL")
+                                    ?: url?.substringAfter("playlist?list=", "")?.ifEmpty { null },
+                            leadsToVideos = "/videos" in url.orEmpty(),
+                        )
+                    false
                 }
 
                 else -> {
@@ -187,17 +185,19 @@ internal object FeedParser {
         val metadata = node.at("metadata", "lockupMetadataViewModel")
         val title = metadata.text("title") ?: return null
         val type = node.string("contentType").orEmpty()
-        val rows =
-            metadata
-                .array("metadata", "contentMetadataViewModel", "metadataRows")
-                .map {
-                    it.array("metadataParts")
-                }.filter { it.isNotEmpty() }
-        val parts = rows.flatten()
+        val rows = metadata.array("metadata", "contentMetadataViewModel", "metadataRows")
+        val parts = mutableListOf<JsonElement>()
+        var nonEmptyRows = 0
+        for (row in rows) {
+            val rowParts = row.array("metadataParts")
+            if (rowParts.isEmpty()) continue
+            nonEmptyRows++
+            parts.addAll(rowParts)
+        }
         val watch = node.at("rendererContext", "commandContext", "onTap", "innertubeCommand", "watchEndpoint")
         return when {
             type.endsWith("_VIDEO") -> {
-                lockupVideo(node, id, title, metadata, rows, watch)
+                lockupVideo(node, id, title, metadata, parts, nonEmptyRows > 1, watch)
             }
 
             type.endsWith("_PLAYLIST") || type.endsWith("_ALBUM") || type.endsWith("_PODCAST") || type.endsWith("_MIX") -> {
@@ -247,10 +247,10 @@ internal object FeedParser {
         id: String,
         title: String,
         metadata: JsonElement?,
-        rows: List<List<JsonElement>>,
+        parts: List<JsonElement>,
+        hasChannelRow: Boolean,
         watch: JsonElement?,
     ): VideoItem {
-        val parts = rows.flatten()
         val badges =
             buildList {
                 node.at("contentImage").walk { key, value ->
@@ -262,18 +262,23 @@ internal object FeedParser {
         val clock = badges.firstNotNullOfOrNull { badge -> badge.string("text")?.takeIf { parseClock(it) != null } }
         val avatar = metadata.at("image")
         // The name is not always a link, but it always has a row of its own above the views.
-        val channelPart = parts.firstOrNull { it.channelId() != null } ?: rows.takeIf { it.size > 1 }?.first()?.first()
+        var channelPart = if (hasChannelRow) parts.first() else null
+        var channelId: String? = null
+        for (part in parts) {
+            channelId = part.channelId() ?: continue
+            channelPart = part
+            break
+        }
         val details =
             parts
-                .filter { it !== channelPart }
-                .mapNotNull { it.text("text") }
+                .mapNotNull { if (it !== channelPart) it.text("text") else null }
                 .joinToString(SEPARATOR)
                 .ifEmpty { null }
         return VideoItem(
             id = id,
             title = title,
             channelName = channelPart?.text("text"),
-            channelId = channelPart.channelId() ?: avatar.channelId(),
+            channelId = channelId ?: avatar.channelId(),
             channelAvatar = avatar.find("avatarViewModel").largestImage("image", "sources"),
             thumbnail = node.at("contentImage").find("thumbnailViewModel").largestImage("image", "sources") ?: defaultThumbnail(id),
             details = details,

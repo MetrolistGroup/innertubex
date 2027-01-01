@@ -263,7 +263,6 @@ private fun client(
                 followRedirects(false)
                 followSslRedirects(false)
             }
-            addInterceptor(MediaRedirects)
             addInterceptor(capture)
         }
         install(HttpTimeout) {
@@ -273,7 +272,7 @@ private fun client(
         }
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         followRedirects = false
-    }
+    }.also { it.followMediaRedirects() }
 
 internal fun writeReport(
     dir: File,

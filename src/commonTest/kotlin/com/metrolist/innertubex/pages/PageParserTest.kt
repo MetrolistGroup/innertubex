@@ -234,6 +234,26 @@ class PageParserTest {
     }
 
     @Test
+    fun responsiveColumnsKeepSplitRunsAndFirstUnlinkedArtist() {
+        val row =
+            """
+            {"musicResponsiveListItemRenderer":{"flexColumns":[
+              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[
+                null,{"text":"Part ","navigationEndpoint":{"watchEndpoint":{"videoId":"video"}}},{"text":"two"}
+              ]}}},
+              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"First "},null,{"text":"artist"}]}}},
+              null,
+              {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Other"},{"text":" • "},{"text":"3:"},{"text":"45"}]}}}
+            ]}}
+            """.trimIndent()
+        val song = assertIs<SongItem>(PageParser.itemsPage(json(SHELF_CONTINUATION.replace(SONG_ROW, row))).items.single())
+
+        assertEquals("Part two", song.title)
+        assertEquals(listOf(ArtistRef("First artist", null)), song.artists)
+        assertEquals(225, song.durationSeconds)
+    }
+
+    @Test
     fun watchQueueReadsSongsSelectionTabsAndContinuation() {
         val queue = PageParser.watchQueue(json(NEXT))
 

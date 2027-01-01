@@ -10,14 +10,19 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -37,6 +42,7 @@ import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HarnessTest {
@@ -283,6 +289,11 @@ class HarnessTest {
         assertTrue(matchesProfile("AUTO", stream()))
         assertTrue(matchesProfile("AUTO", stream().copy(profileId = "VISIONOS_0_1__nopo")))
         assertFalse(matchesProfile("AUTO", stream().copy(profileId = "VISIONOS_0_1__invalid")))
+        val embedded = stream().copy(profileId = "WEB_EMBEDDED_PLAYER__nopo")
+        assertTrue(matchesProfile("AUTO", embedded))
+        assertTrue(matchesProfile("SABR_FIRST", embedded))
+        assertFalse(matchesProfile("WEB_REMIX", embedded))
+        assertFalse(matchesProfile("AUTO", embedded.copy(profileId = "WEB_EMBEDDED_PLAYER__invalid")))
         assertTrue(matchesProfile("SABR_FIRST", stream()))
         assertTrue(matchesProfile("SABR_FIRST", stream().copy(profileId = "VISIONOS_SABR__nopo")))
         assertFalse(matchesProfile("SABR_FIRST", stream().copy(profileId = "ANDROID_VR_SABR__nopo")))
@@ -430,6 +441,66 @@ class HarnessTest {
                 } finally {
                     cipher.dispose()
                     tube.close()
+                }
+            }
+        }
+
+    @Test fun onlyMediaGetsFollowCdnRedirectsAndKeepRange() =
+        runBlocking<Unit> {
+            val url = "https://a.googlevideo.com/videoplayback/segment"
+            var location = "https://b.googlevideo.com/videoplayback/segment"
+            val engine =
+                MockEngine { request ->
+                    if (request.url.toString() == "https://a.googlevideo.com/videoplayback?new=2") {
+                        assertEquals("bytes=0-99", request.headers[HttpHeaders.Range])
+                        respond("query")
+                    } else if (request.url.host == "a.googlevideo.com") {
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                    } else {
+                        assertEquals("b.googlevideo.com", request.url.host)
+                        assertEquals("bytes=0-99", request.headers[HttpHeaders.Range])
+                        assertEquals(null, request.headers[HttpHeaders.Authorization])
+                        assertEquals(null, request.headers[HttpHeaders.Cookie])
+                        respond("ok")
+                    }
+                }
+            HttpClient(engine) { followRedirects = false }.use { http ->
+                http.followMediaRedirects()
+                val response =
+                    http.get(url) {
+                        header(HttpHeaders.Range, "bytes=0-99")
+                        header(HttpHeaders.Authorization, "test")
+                        header(HttpHeaders.Cookie, "test")
+                    }
+                assertEquals("ok", response.bodyAsText())
+                assertEquals(HttpStatusCode.Found, http.post(url).status)
+                location = "?new=2"
+                val query = http.get("https://a.googlevideo.com/videoplayback?old=1") { header(HttpHeaders.Range, "bytes=0-99") }
+                assertEquals("query", query.bodyAsText())
+                location = "https://other.test/videoplayback/segment"
+                assertFailsWith<IllegalStateException> { http.get(url) }
+            }
+        }
+
+    @Test fun rejectedMediaRedirectsCancelTheLastResponse() =
+        runBlocking {
+            val url = "https://a.googlevideo.com/videoplayback"
+            for (limit in listOf(false, true)) {
+                val calls = mutableListOf<Job>()
+                val engine =
+                    MockEngine {
+                        val target = if (limit || calls.isEmpty()) url else "https://other.test/videoplayback"
+                        respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, target)).also {
+                            calls += it.callContext.job
+                        }
+                    }
+                HttpClient(engine) { followRedirects = false }.use { http ->
+                    http.followMediaRedirects()
+                    assertFailsWith<IllegalStateException> { http.get(url) }
+                    assertEquals(if (limit) 6 else 2, calls.size)
+                    assertTrue(calls.all { it.isCancelled })
+                    val requests = engine.requestHistory
+                    assertSame(requests.first().executionContext, requests.last().executionContext)
                 }
             }
         }

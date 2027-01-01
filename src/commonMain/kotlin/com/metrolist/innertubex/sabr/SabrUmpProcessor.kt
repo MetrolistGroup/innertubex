@@ -9,6 +9,7 @@ internal class SabrUmpProcessor(
     private val maxResponseBytes: Long = DEFAULT_MAX_RESPONSE_BYTES,
     private val shouldDiscardMedia: (SabrMediaHeader) -> Boolean = { false },
     private val maxResponseMediaBytes: Long = Long.MAX_VALUE,
+    private val streamVideo: Boolean = false,
 ) {
     private val reader =
         UmpReader(maxPartSize) { type ->
@@ -133,10 +134,12 @@ internal class SabrUmpProcessor(
                         "Unsupported compression ${header.compressionAlgorithm} for SABR media segment",
                     )
                 }
-                if (selected && header.contentLength > maxCollectedSegmentSize) {
+                val stream = streamVideo && !header.isInitSegment && header.contentLength > 0
+                val limit = if (stream) maxPendingMediaBytes else maxCollectedSegmentSize
+                if (selected && header.contentLength > limit) {
                     throw SabrProtocolException("SABR segment is too large: ${header.contentLength} bytes")
                 }
-                pendingSegments[header.headerId] = PendingSegment(header, selected, selected && !shouldDiscardMedia(header))
+                pendingSegments[header.headerId] = PendingSegment(header, selected, selected && !shouldDiscardMedia(header), stream)
                 SabrEvent.MediaHeader(header)
             }
 
@@ -202,23 +205,31 @@ internal class SabrUmpProcessor(
         val segment = checkNotNull(activeMediaSegment)
         val payloadSize = to - pos
         if (payloadSize <= 0) return
-        val destinationOffset = segment.byteCount.toInt()
+        val destinationOffset = segment.bufferedBytes
         segment.byteCount += payloadSize
         if (segment.header.contentLength > 0 && segment.byteCount > segment.header.contentLength) {
             throw SabrProtocolException("SABR segment ${segment.header.sequenceNumber} exceeded its content length")
         }
-        if (segment.selected && segment.byteCount > maxCollectedSegmentSize) {
+        if (segment.selected && !segment.stream && segment.byteCount > maxCollectedSegmentSize) {
             throw SabrProtocolException("SABR segment is too large: ${segment.byteCount} bytes")
         }
         if (!segment.collect) return
+        val size = segment.bufferedBytes
+        if (size > maxCollectedSegmentSize) throw SabrProtocolException("SABR buffered segment is too large")
         var bytes = segment.bytes
-        if (bytes == null || bytes.size < segment.byteCount) {
+        if (bytes == null || bytes.size < size) {
             val capacity =
-                if (segment.header.contentLength > 0) {
+                if (segment.header.contentLength > 0 && !segment.stream) {
                     segment.header.contentLength.toInt()
                 } else {
-                    maxOf(segment.byteCount, (bytes?.size?.toLong() ?: INITIAL_SEGMENT_CAPACITY / 2L) * 2)
-                        .coerceAtMost(maxCollectedSegmentSize.toLong())
+                    val limit =
+                        if (segment.stream) {
+                            minOf(segment.header.contentLength.toInt(), maxCollectedSegmentSize)
+                        } else {
+                            maxCollectedSegmentSize
+                        }
+                    maxOf(size.toLong(), (bytes?.size?.toLong() ?: INITIAL_SEGMENT_CAPACITY / 2L) * 2)
+                        .coerceAtMost(limit.toLong())
                         .toInt()
                 }
             // Reserve both buffers during growth; the previous allocation is still live during the copy.
@@ -248,7 +259,8 @@ internal class SabrUmpProcessor(
     /**
      * Copies what an unfinished segment has received beyond the offset [sentBytes] gives for its header; null skips it.
      * [SabrEvent.Segment] always keeps some bytes to deliver: a segment that has all its bytes is left to it, and one of
-     * unknown length holds its latest byte back. A copy that would exceed the memory limit is left to it too.
+     * unknown length holds its latest byte back. For known-length video, the next read reuses the space we sent.
+     * A copy that would exceed the memory limit is left to the final segment event.
      */
     fun partialSegment(sentBytes: (SabrMediaHeader) -> Int?): SabrSegment? {
         for (pending in pendingSegments.values) {
@@ -257,8 +269,15 @@ internal class SabrUmpProcessor(
             if (length > 0 && pending.byteCount >= length) continue
             val sent = sentBytes(pending.header) ?: continue
             val end = (if (length > 0) pending.byteCount else pending.byteCount - 1).toInt()
-            if (end > sent && pendingMediaBytes + (end - sent) <= maxPendingMediaBytes) {
-                return SabrSegment(pending.header, bytes.copyOfRange(sent, end))
+            // A retry can still be replaying bytes the consumer received on the previous request.
+            if (end <= sent) {
+                if (pending.stream) pending.bufferStart = end
+                continue
+            }
+            if (pendingMediaBytes + (end - sent) <= maxPendingMediaBytes) {
+                val piece = bytes.copyOfRange(sent - pending.bufferStart, end - pending.bufferStart)
+                if (pending.stream) pending.bufferStart = end
+                return SabrSegment(pending.header, piece)
             }
         }
         return null
@@ -288,7 +307,7 @@ internal class SabrUmpProcessor(
         responseMediaBytes += pending.byteCount
         if (!pending.collect) return null
         val buffer = checkNotNull(pending.bytes)
-        val size = pending.byteCount.toInt()
+        val size = pending.bufferedBytes
         val bytes =
             if (buffer.size == size) {
                 buffer
@@ -304,10 +323,14 @@ internal class SabrUmpProcessor(
         val header: SabrMediaHeader,
         val selected: Boolean,
         val collect: Boolean,
+        val stream: Boolean,
+        var bufferStart: Int = 0,
         var bytes: ByteArray? = null,
         var byteCount: Long = 0,
         var reservedBytes: Long = 0,
-    )
+    ) {
+        val bufferedBytes: Int get() = byteCount.toInt() - bufferStart
+    }
 
     private companion object {
         const val INITIAL_SEGMENT_CAPACITY = 4 * 1024

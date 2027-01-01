@@ -50,25 +50,32 @@ private fun parseTranscriptCues(body: String): List<TranscriptCue> {
             }?.cueGroups
             .orEmpty()
     require(groups.size <= MAX_TRANSCRIPT_CUES) { "Transcript cue count exceeded the supported limit" }
-    val cues = ArrayList<TranscriptCue>()
+    val cues = ArrayList<TranscriptCue>(groups.size)
     for (group in groups) {
-        for (entry in group.transcriptCueGroupRenderer?.cues.orEmpty()) {
-            val cue = entry.transcriptCueRenderer ?: continue
-            val text =
-                cue.cue
-                    ?.simpleText
-                    ?.trim('\u266a')
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() && it.length <= MAX_TRANSCRIPT_CUE_TEXT_LENGTH }
-                    ?: continue
+        val entries = group.transcriptCueGroupRenderer?.cues ?: continue
+        for (index in entries.indices) {
+            val cue = entries[index].transcriptCueRenderer ?: continue
             val startMs = cue.startOffsetMs ?: continue
             val durationMs = cue.durationMs ?: 0L
             if (startMs < 0 || durationMs < 0 || startMs > Long.MAX_VALUE - durationMs) continue
+            val text = cue.cue?.simpleText?.transcriptText() ?: continue
             require(cues.size < MAX_TRANSCRIPT_CUES) { "Transcript cue count exceeded the supported limit" }
             cues += TranscriptCue(text = text, startMs = startMs, durationMs = durationMs)
         }
     }
     return cues
+}
+
+private fun String.transcriptText(): String? {
+    var start = 0
+    var end = length
+    // Only strip notes at the original edges, before trimming whitespace.
+    while (start < end && this[start] == '\u266a') start++
+    while (end > start && this[end - 1] == '\u266a') end--
+    while (start < end && this[start].isWhitespace()) start++
+    while (end > start && this[end - 1].isWhitespace()) end--
+    if (start == end || end - start > MAX_TRANSCRIPT_CUE_TEXT_LENGTH) return null
+    return if (start == 0 && end == length) this else substring(start, end)
 }
 
 /** Fetches a public YouTube caption track without redirects, cookies, or account headers. */

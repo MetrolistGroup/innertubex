@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 class VideoFormatSelectorTest {
     private val formats =
@@ -112,6 +113,15 @@ class VideoFormatSelectorTest {
 
         assertNotNull(result)
         assertEquals(313, result.itag)
+    }
+
+    @Test
+    fun ranksTiesAtTheLowestHeightUntilAnInRangeFormatAppears() {
+        val first = formats.first()
+        val aboveCap = listOf(formats.last(), first.copy(bitrate = 2_000_000), first, first.copy(), formats[1])
+        assertSame(first, selectBestVideoFormat(aboveCap, maxHeight = 480))
+        val belowCap = first.copy(height = 360)
+        assertSame(belowCap, selectBestVideoFormat(aboveCap + belowCap + first, maxHeight = 480))
     }
 
     @Test

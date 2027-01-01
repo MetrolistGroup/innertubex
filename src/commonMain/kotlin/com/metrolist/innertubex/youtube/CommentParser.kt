@@ -8,13 +8,13 @@ internal object CommentParser {
         root: JsonElement,
         videoId: String,
     ): CommentsPage {
-        val entities =
-            WatchParser
-                .mutations(root)
-                .mapNotNull { mutation ->
-                    mutation.string("entityKey")?.let { it to mutation.at("payload") }
-                }.toMap()
+        val entities = HashMap<String, JsonElement?>()
+        for (mutation in WatchParser.mutations(root)) {
+            val key = mutation.string("entityKey") ?: continue
+            entities[key] = mutation.at("payload")
+        }
         val comments = mutableListOf<Comment>()
+        val seenIds = HashSet<String>()
         var continuation: String? = null
         root.walk { key, value ->
             when (key) {
@@ -23,20 +23,15 @@ internal object CommentParser {
                 }
 
                 "commentThreadRenderer" -> {
-                    false.also {
-                        val replies = value.at("replies", "commentRepliesRenderer")
-                        comment(value.at("commentViewModel", "commentViewModel"), entities, videoId)?.let {
-                            comments +=
-                                it.copy(
-                                    repliesText = replies.text("viewReplies", "buttonRenderer", "text"),
-                                    repliesToken = FeedParser.continuationToken(replies),
-                                )
-                        }
-                    }
+                    val model = value.at("commentViewModel", "commentViewModel")
+                    val replies = value.at("replies", "commentRepliesRenderer")
+                    comment(model, entities, videoId, seenIds, replies)?.let(comments::add)
+                    false
                 }
 
                 "commentViewModel" -> {
-                    false.also { comment(value, entities, videoId)?.let(comments::add) }
+                    comment(value, entities, videoId, seenIds)?.let(comments::add)
+                    false
                 }
 
                 "continuationItemRenderer" -> {
@@ -49,7 +44,7 @@ internal object CommentParser {
             }
         }
         return CommentsPage(
-            comments = comments.distinctBy { it.id },
+            comments = comments,
             continuation = continuation,
             countText = root.find("commentsHeaderRenderer").text("countText"),
         )
@@ -68,11 +63,17 @@ internal object CommentParser {
         model: JsonElement?,
         entities: Map<String, JsonElement?>,
         videoId: String,
+        seenIds: MutableSet<String>,
+        replies: JsonElement? = null,
     ): Comment? {
         val entity = entities[model.string("commentKey")].at("commentEntityPayload") ?: return null
+        val properties = entity.at("properties")
+        val id = properties.string("commentId") ?: return null
+        if (!seenIds.add(id)) return null
         val state = entities[model.string("toolbarStateKey")].at("engagementToolbarStateEntityPayload")
         val surface = entities[model.string("toolbarSurfaceKey")].at("engagementToolbarSurfaceEntityPayload")
         val author = entity.at("author")
+        val toolbar = entity.at("toolbar")
 
         val likeStatus =
             when (state.string("likeState")) {
@@ -81,9 +82,12 @@ internal object CommentParser {
                 else -> LikeStatus.NONE
             }
 
+        // YouTube sends the count with and without the account's own like.
+        val likedCount = if (likeStatus == LikeStatus.LIKE) toolbar.string("likeCountLiked") else null
+
         fun action(name: String) = surface.at(name).find("performCommentActionEndpoint").string("action")
         return Comment(
-            id = entity.string("properties", "commentId") ?: return null,
+            id = id,
             author = author.string("displayName")?.ifBlank { null } ?: legacyName(author).orEmpty(),
             authorId = author.string("channelId"),
             authorAvatar = author.string("avatarThumbnailUrl"),
@@ -91,18 +95,12 @@ internal object CommentParser {
             isVerified = author.bool("isVerified") == true || author.bool("isArtist") == true,
             isPinned = model.string("pinnedText") != null,
             isHearted = state.string("heartState") == "TOOLBAR_HEART_STATE_HEARTED",
-            body = RichTextParser.attributed(entity.at("properties", "content"), videoId) ?: RichText(""),
-            publishedText = entity.string("properties", "publishedTime"),
-            // YouTube sends the count with and without the account's own like.
-            likesText =
-                (
-                    entity.string("toolbar", "likeCountLiked").takeIf { likeStatus == LikeStatus.LIKE }
-                        ?: entity.string("toolbar", "likeCountNotliked")
-                )?.trim()
-                    ?.ifEmpty { null },
+            body = RichTextParser.attributed(properties.at("content"), videoId) ?: RichText(""),
+            publishedText = properties.string("publishedTime"),
+            likesText = (likedCount ?: toolbar.string("likeCountNotliked"))?.trim()?.ifEmpty { null },
             likeStatus = likeStatus,
-            repliesText = null,
-            repliesToken = null,
+            repliesText = replies?.text("viewReplies", "buttonRenderer", "text"),
+            repliesToken = FeedParser.continuationToken(replies),
             likeAction = action("likeCommand"),
             unlikeAction = action("unlikeCommand"),
             dislikeAction = action("dislikeCommand"),
