@@ -63,7 +63,7 @@ failed is usually burned. This has happened four times, each time from a cause
 outside the library code:
 
 - v0.8.0 to v0.8.2: JitPack's SDKMAN OpenJDK 21.0.2 could not open jar files on
-  fresh-clone workers. `jitpack.yml` now downloads Temurin 21 instead.
+  fresh-clone workers. `jitpack.yml` now downloads Temurin 25 instead.
 - v0.8.5: a timing-sensitive QuickJS idle-release test timed out on the worker.
 - v0.9.0: the worker failed to resolve the foojay settings plugin from any
   repository, the first network fetch of the build.

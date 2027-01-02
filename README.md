@@ -64,7 +64,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
+    implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.15.0")
 }
 ```
 
@@ -211,7 +211,7 @@ val stream = extractor.extract(
 
 ### Player cipher backend
 
-The common backend uses hosted `com.github.MetrolistGroup.quackjs:quackjs:0.1.4`,
+The common backend uses hosted `com.github.MetrolistGroup.quackjs:quackjs:0.1.6`,
 without JavaScript engines, JNI, or bundled solver scripts. `preloadPlayerCode(url)`
 downloads and compiles the player off the UI thread; compiled programs are reused
 across batches and single calls. Unsupported players fail closed: affected formats

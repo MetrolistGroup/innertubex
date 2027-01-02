@@ -7,7 +7,7 @@ repository.
 
 Requirements:
 
-- JDK 21
+- JDK 25
 - Android SDK with API 37
 
 Enable the version-controlled pre-commit hook once after cloning:

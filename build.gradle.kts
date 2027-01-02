@@ -3,6 +3,7 @@
 import com.vanniktech.maven.publish.KotlinMultiplatform
 import com.vanniktech.maven.publish.SourcesJar
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
 import org.jlleitschuh.gradle.ktlint.KtlintExtension
 
 plugins {
@@ -29,6 +30,7 @@ kotlin {
             libs.versions.minSdk
                 .get()
                 .toInt()
+        compilerOptions.jvmTarget.set(JvmTarget.JVM_21)
         withHostTest {}
     }
 
@@ -39,7 +41,11 @@ kotlin {
     iosArm64()
     iosSimulatorArm64()
 
-    jvmToolchain(21)
+    jvmToolchain(25)
+    targets.withType<KotlinNativeTarget>().configureEach {
+        // Absolute source paths change the published klib checksum in every checkout.
+        compilerOptions.freeCompilerArgs.add("-Xklib-relative-path-base=$projectDir")
+    }
     applyDefaultHierarchyTemplate()
 
     sourceSets {
@@ -54,7 +60,7 @@ kotlin {
             implementation(libs.ktor.client.content.negotiation)
             implementation(libs.ktor.client.encoding)
             implementation(libs.ktor.serialization.kotlinx.json)
-            implementation("com.github.MetrolistGroup.quackjs:quackjs:0.1.4")
+            implementation("com.github.MetrolistGroup.quackjs:quackjs:0.1.6")
         }
         androidMain.dependencies {
             // Provides Dispatchers.Main for the token WebView.

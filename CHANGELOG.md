@@ -6,6 +6,8 @@ that `0.x` releases may contain breaking API changes.
 
 ## [Unreleased]
 
+## [0.15.0] - 2027-01-02
+
 ### Added
 
 - `InnerTube.setPlaylistPrivacy`, `createPlaylistCollaborationInvite`, `stopPlaylistCollaboration` and
@@ -35,6 +37,9 @@ that `0.x` releases may contain breaking API changes.
 
 ### Changed
 
+- Build with JDK 25 and Gradle 9.9.4. Android still targets Java 21 and desktop targets Java 17.
+  Native libraries store relative source paths so their checksums match across checkouts.
+- Update Ktor to 3.6.3 and QuackJS to 0.1.6.
 - `YouTubePages.playerExtras` and `contentWarning` ask only for the fields they read, about 3 kB instead of 150 kB.
 - A video that the first client reports as missing no longer downloads the player script, about 1 MB, before failing.
 - A cold start asks for visitor data and then for the stream. It no longer downloads the watch page first unless the

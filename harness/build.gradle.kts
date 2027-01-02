@@ -5,7 +5,7 @@ plugins {
     application
 }
 
-kotlin { jvmToolchain(21) }
+kotlin { jvmToolchain(25) }
 application { mainClass.set("com.metrolist.innertubex.harness.MainKt") }
 
 dependencies {
