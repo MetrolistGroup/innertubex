@@ -19,7 +19,7 @@ install:
         fi
         echo "JitPack build attempt $attempt failed"
         if [ "$attempt" -eq 3 ]; then break; fi
-        ./gradlew --stop
+        ./gradlew --stop || true
         sleep 30
       done
       test "$jitpack_status" -eq 0
